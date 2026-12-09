@@ -31,7 +31,11 @@ const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "admin123";
 const CASHIER_PASSWORD = process.env.CASHIER_PASSWORD || "cashier123";
 const OWNER_PASSWORD = process.env.OWNER_PASSWORD || "800688";
 const RESET_DEFAULT_USERS = String(process.env.RESET_DEFAULT_USERS || "").toLowerCase() === "true";
-const PG_BIN_DIR = process.env.PG_BIN_DIR || "C:\\Program Files\\PostgreSQL\\16\\bin";
+const PG_BIN_DIR = process.env.PG_BIN_DIR || (
+  process.platform === "win32"
+    ? "C:\\Program Files\\PostgreSQL\\16\\bin"
+    : "/usr/bin"
+);
 const AUTO_DAILY_BACKUP_TIME = process.env.AUTO_DAILY_BACKUP_TIME || "23:00";
 const COOKIE_SECURE = String(process.env.COOKIE_SECURE || "").toLowerCase() === "true";
 const TRUST_PROXY = String(process.env.TRUST_PROXY || "").toLowerCase() === "true";
@@ -485,7 +489,7 @@ async function createBackupFile() {
 
   const db = parseDatabaseUrl(DATABASE_URL);
   const filePath = path.join(BACKUP_DIR, `sweet-shop-pos-${timestamp}.sql`);
-  const pgDumpPath = path.join(PG_BIN_DIR, "pg_dump.exe");
+  const pgDumpPath = path.join(PG_BIN_DIR, process.platform === "win32" ? "pg_dump.exe" : "pg_dump");
 
   await execFileAsync(
     pgDumpPath,
@@ -570,7 +574,7 @@ function logProductionWarnings() {
 
 async function restoreBackup(sqlText) {
   const db = parseDatabaseUrl(DATABASE_URL);
-  const psqlPath = path.join(PG_BIN_DIR, "psql.exe");
+  const psqlPath = path.join(PG_BIN_DIR, process.platform === "win32" ? "psql.exe" : "psql");
   const tempFile = path.join(BACKUP_DIR, `restore-${Date.now()}.sql`);
 
   await fs.mkdir(BACKUP_DIR, { recursive: true });
