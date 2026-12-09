@@ -1,8 +1,9 @@
 const STORAGE_KEYS = {
   products: "sweet-shop-pos:products",
   categories: "sweet-shop-pos:categories",
-  session: "sweet-shop-pos:session",
 };
+
+const menuOutletId = window.PosDb.getActiveOutletId();
 
 const elements = {
   menuCategoryForm: document.querySelector("#menuCategoryForm"),
@@ -21,6 +22,10 @@ const elements = {
   menuItemPrice: document.querySelector("#menuItemPrice"),
   menuItemStock: document.querySelector("#menuItemStock"),
   menuItemMinStock: document.querySelector("#menuItemMinStock"),
+  menuItemPhoto: document.querySelector("#menuItemPhoto"),
+  menuItemPhotoPreview: document.querySelector("#menuItemPhotoPreview"),
+  menuItemPhotoRemove: document.querySelector("#menuItemPhotoRemove"),
+  menuItemPhotoStatus: document.querySelector("#menuItemPhotoStatus"),
   menuItemSubmit: document.querySelector("#menuItemSubmit"),
   menuItemCancel: document.querySelector("#menuItemCancel"),
   menuSummary: document.querySelector("#menuSummary"),
@@ -33,18 +38,22 @@ const elements = {
 const state = {
   products: [],
   categories: [],
-  role: null,
+  savingProducts: false,
   editingProductId: null,
+  photoDraft: null,
+  photoTask: null,
   search: "",
 };
 
 initialize();
 
 async function initialize() {
+  if (!await hasOwnerSession()) {
+    window.location.replace("index.html");
+    return;
+  }
   bindEvents();
   await hydrateState();
-  await hydrateSession();
-  guardAdmin();
   startLiveSync();
   render();
 }
@@ -53,6 +62,8 @@ function bindEvents() {
   elements.menuCategoryForm.addEventListener("submit", handleCategorySubmit);
   elements.menuItemForm.addEventListener("submit", handleMenuItemSubmit);
   elements.menuItemCancel.addEventListener("click", resetForm);
+  elements.menuItemPhoto.addEventListener("change", handleItemPhotoChange);
+  elements.menuItemPhotoRemove.addEventListener("click", () => resetItemPhoto(""));
   elements.menuCategoryName.addEventListener("input", renderFieldStatuses);
   elements.menuItemName.addEventListener("input", renderFieldStatuses);
   elements.menuItemCategory.addEventListener("input", renderFieldStatuses);
@@ -64,23 +75,22 @@ async function hydrateState() {
   const stored = await window.PosDb.loadMany({
     [STORAGE_KEYS.products]: [],
     [STORAGE_KEYS.categories]: [],
-    [STORAGE_KEYS.session]: null,
-  });
+  }, menuOutletId);
 
   state.products = stored[STORAGE_KEYS.products].map((product) => ({
     ...product,
     minStock: Number(product.minStock ?? 5),
   }));
   state.categories = stored[STORAGE_KEYS.categories] || [];
-  state.role = stored[STORAGE_KEYS.session];
 }
 
-async function hydrateSession() {
+async function hasOwnerSession() {
   try {
     const session = await window.PosDb.getSession();
-    state.role = session.user?.role || state.role;
+    return session.user?.role === "Owner";
   } catch (error) {
-    console.warn("Failed to hydrate admin session", error);
+    console.warn("Failed to verify owner session", error);
+    return false;
   }
 }
 
@@ -92,16 +102,7 @@ function startLiveSync() {
     }));
     state.categories = values[STORAGE_KEYS.categories] || [];
     render();
-  });
-}
-
-function guardAdmin() {
-  if (state.role === "Admin") {
-    return;
-  }
-
-  window.alert("Admin access required.");
-  window.location.href = "index.html";
+  }, 5000, () => menuOutletId);
 }
 
 function handleCategorySubmit(event) {
@@ -126,8 +127,11 @@ function handleCategorySubmit(event) {
   renderCategoryOptions();
 }
 
-function handleMenuItemSubmit(event) {
+async function handleMenuItemSubmit(event) {
   event.preventDefault();
+  if (state.photoTask || state.savingProducts) {
+    return;
+  }
 
   const productId = elements.menuItemId.value || crypto.randomUUID();
   const name = elements.menuItemName.value.trim();
@@ -143,6 +147,7 @@ function handleMenuItemSubmit(event) {
     return;
   }
 
+  const photo = state.photoDraft ?? state.products.find((item) => item.id === state.editingProductId)?.photo;
   const nextProduct = {
     id: productId,
     name,
@@ -153,22 +158,19 @@ function handleMenuItemSubmit(event) {
     price: Number(price.toFixed(2)),
     stock: Number(stock.toFixed(2)),
     minStock: Number(minStock.toFixed(2)),
+    ...(photo === "" || getProductPhoto(photo) ? { photo } : {}),
   };
 
-  if (state.editingProductId) {
-    state.products = state.products.map((product) =>
-      product.id === state.editingProductId ? nextProduct : product
-    );
-  } else {
-    state.products.unshift(nextProduct);
-  }
+  const products = state.editingProductId
+    ? state.products.map((product) => product.id === state.editingProductId ? nextProduct : product)
+    : [nextProduct, ...state.products];
+  if (!await saveMenuProducts(products)) return;
 
   if (!state.categories.some((item) => item.toLowerCase() === category.toLowerCase())) {
     state.categories = [...state.categories, category].sort((left, right) => left.localeCompare(right));
     persistState(STORAGE_KEYS.categories, state.categories);
   }
 
-  persistState(STORAGE_KEYS.products, state.products);
   resetForm();
   render();
 }
@@ -178,6 +180,62 @@ function render() {
   renderSummary();
   renderList();
   renderFieldStatuses();
+  renderItemPhotoPreview();
+}
+
+function getItemPhotoDraft() {
+  const product = state.products.find((item) => item.id === state.editingProductId);
+  return state.photoDraft ?? getProductPhoto(product?.photo);
+}
+
+async function handleItemPhotoChange() {
+  const file = elements.menuItemPhoto.files[0];
+  elements.menuItemPhoto.value = "";
+  if (!file) {
+    return;
+  }
+
+  const task = Symbol();
+  state.photoTask = task;
+  elements.menuItemSubmit.disabled = true;
+  elements.menuItemPhotoStatus.textContent = "Preparing photo...";
+  try {
+    const photo = await prepareProductPhoto(file);
+    if (state.photoTask === task) {
+      state.photoDraft = photo;
+      elements.menuItemPhotoStatus.textContent = "Photo ready to save.";
+    }
+  } catch (error) {
+    if (state.photoTask === task) {
+      elements.menuItemPhotoStatus.textContent = error.message;
+    }
+  } finally {
+    if (state.photoTask === task) {
+      state.photoTask = null;
+      elements.menuItemSubmit.disabled = state.savingProducts;
+      renderItemPhotoPreview();
+    }
+  }
+}
+
+function resetItemPhoto(photoDraft = null) {
+  state.photoTask = null;
+  state.photoDraft = photoDraft;
+  elements.menuItemPhoto.value = "";
+  elements.menuItemSubmit.disabled = state.savingProducts;
+  elements.menuItemPhotoStatus.textContent = "";
+  renderItemPhotoPreview();
+}
+
+function renderItemPhotoPreview() {
+  const photo = getItemPhotoDraft();
+  if (photo) {
+    elements.menuItemPhotoPreview.src = photo;
+  } else {
+    elements.menuItemPhotoPreview.removeAttribute("src");
+  }
+  elements.menuItemPhotoPreview.hidden = !photo;
+  elements.menuItemPhotoRemove.hidden = !photo;
 }
 
 function renderFieldStatuses() {
@@ -278,9 +336,12 @@ function renderList() {
       (product) => `
         <article class="item-detail-card">
           <div class="item-detail-card__header">
-            <div>
-              <span class="product-tag">${escapeHtml(product.category)}</span>
-              <h2>${escapeHtml(product.name)}</h2>
+            <div class="product-photo-heading">
+              ${renderProductPhoto(product)}
+              <div>
+                <span class="product-tag">${escapeHtml(product.category)}</span>
+                <h2>${escapeHtml(product.name)}</h2>
+              </div>
             </div>
             <strong>${formatCurrency(product.price)}</strong>
           </div>
@@ -372,12 +433,14 @@ function getFilteredProducts() {
 }
 
 function startEditItem(productId) {
+  if (state.savingProducts) return;
   const product = state.products.find((item) => item.id === productId);
   if (!product) {
     return;
   }
 
   state.editingProductId = productId;
+  resetItemPhoto();
   elements.menuItemId.value = product.id;
   elements.menuItemName.value = product.name;
   elements.menuItemHindiName.value = product.hindiName || "";
@@ -394,7 +457,8 @@ function startEditItem(productId) {
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
-function updateMinStock(productId) {
+async function updateMinStock(productId) {
+  if (state.savingProducts) return;
   const product = state.products.find((item) => item.id === productId);
   if (!product) {
     return;
@@ -414,16 +478,33 @@ function updateMinStock(productId) {
     return;
   }
 
-  state.products = state.products.map((item) =>
+  const products = state.products.map((item) =>
     item.id === productId ? { ...item, minStock: Number(minStock.toFixed(2)) } : item
   );
-  persistState(STORAGE_KEYS.products, state.products);
-  render();
+  if (await saveMenuProducts(products)) render();
+}
+
+async function saveMenuProducts(products) {
+  state.savingProducts = true;
+  elements.menuItemSubmit.disabled = true;
+  try {
+    await window.PosDb.saveProducts(products, menuOutletId);
+    state.products = products;
+    return true;
+  } catch (error) {
+    console.error("Could not save items", error);
+    window.alert("Could not save items. Check your Owner login and try again.");
+    return false;
+  } finally {
+    state.savingProducts = false;
+    elements.menuItemSubmit.disabled = Boolean(state.photoTask);
+  }
 }
 
 function resetForm() {
   state.editingProductId = null;
   elements.menuItemForm.reset();
+  resetItemPhoto();
   elements.menuItemId.value = "";
   elements.menuItemSubmit.textContent = "Add Item";
   elements.menuItemCancel.hidden = true;
@@ -431,7 +512,7 @@ function resetForm() {
 }
 
 function persistState(key, value) {
-  window.PosDb.save(key, value).catch((error) => {
+  window.PosDb.save(key, value, menuOutletId).catch((error) => {
     console.error(`Failed to save ${key}`, error);
   });
 }

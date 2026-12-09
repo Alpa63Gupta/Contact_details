@@ -1,0 +1,25 @@
+.audit-report { margin: 0; }
+.audit-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  max-width: 948px;
+  margin: 0 auto;
+  padding: 16px;
+}
+.audit-toolbar h1 { font-size: 1.45rem; margin: 0; }
+.audit-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.audit-status { max-width: 948px; margin: 0 auto; padding: 0 16px 12px; }
+.audit-status:empty { display: none; }
+.audit-pages { display: grid; gap: 16px; justify-items: center; padding: 0 12px 20px; }
+.audit-page { display: block; width: min(100%, 794px); height: auto; background: white; box-shadow: 0 0 0 1px #aaa; }
+
+@page { size: A4 portrait; margin: 0; }
+@media print {
+  .audit-toolbar, .audit-status { display: none; }
+  .audit-pages { display: block; padding: 0; }
+  .audit-page { width: 210mm; height: 296.8mm; break-after: page; box-shadow: none; }
+  .audit-page:last-child { break-after: auto; }
+}

@@ -4,33 +4,46 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Ledger Profiles | Sweet Shop POS</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Fraunces:wght@500;700&family=Manrope:wght@400;500;600;700&display=swap"
-      rel="stylesheet"
-    />
     <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="ledger-ui.css" />
   </head>
-  <body>
-    <div class="transfer-layout">
-      <section class="panel transfer-shell report-shell">
-        <div class="section-header">
+  <body class="ledger-workspace">
+    <header class="ledger-topbar">
+      <div class="ledger-topbar__inner">
+        <div class="ledger-brand">
+          <svg class="ledger-mark" aria-hidden="true"><use href="ledger-icons.svg#book-open"></use></svg>
+          <span>Ramesh Sweets <small>Ledger</small></span>
+        </div>
+        <div class="ledger-topbar__actions">
+          <button class="ghost-button ledger-tool" type="button" data-ledger-theme aria-label="Dark mode" title="Dark mode" aria-pressed="false">
+            <svg aria-hidden="true"><use href="ledger-icons.svg#moon"></use></svg>
+          </button>
+          <a class="ghost-button ledger-tool" href="ledger.html" title="Back to ledger" aria-label="Back to ledger">
+            <svg aria-hidden="true"><use href="ledger-icons.svg#arrow-left"></use></svg>
+          </a>
+        </div>
+      </div>
+    </header>
+    <main class="ledger-main ledger-profile-main">
+        <header class="section-header ledger-page-heading">
           <div>
-            <p id="ledgerProfileEyebrow" class="eyebrow">Ledger Profiles</p>
+            <p id="ledgerProfileEyebrow" class="eyebrow">Profiles</p>
             <h1 id="ledgerProfileTitle">Ledger Profiles</h1>
           </div>
           <div class="receipt-actions expense-actions report-actions">
             <button id="ledgerProfilePdf" class="button accent" type="button" hidden>Make PDF</button>
-            <a class="ghost-button transfer-link" href="ledger.html">Back To Ledger</a>
           </div>
-        </div>
+        </header>
 
         <div id="ledgerProfileSummary" class="stats report-stats"></div>
 
+        <label id="ledgerProfileSearchField" class="ledger-profile-search" hidden>
+          <span id="ledgerProfileSearchLabel">Search by name</span>
+          <input id="ledgerProfileSearch" type="search" list="ledgerProfileNames" placeholder="Type a name" autocomplete="off" />
+          <datalist id="ledgerProfileNames"></datalist>
+        </label>
         <div id="ledgerProfileList" class="ledger-party-grid"></div>
-      </section>
-    </div>
+    </main>
 
     <dialog id="ledgerPdfDialog" class="receipt-dialog item-dialog">
       <form id="ledgerPdfForm" class="receipt item-form" method="dialog">
@@ -55,7 +68,11 @@
       </form>
     </dialog>
 
+    <script src="ledger-ui.js"></script>
     <script src="db.js"></script>
+    <script src="ledger-balance.js"></script>
+    <script src="stock-checking-pdf.js"></script>
+    <script src="a4-table-pdf.js"></script>
     <script src="ledger-parties.js"></script>
   </body>
 </html>

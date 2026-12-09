@@ -35,6 +35,7 @@
       "*.html",
       "*.js",
       "*.css",
+      "ledger-icons.svg",
       "package.json",
       ".env",
       ".env.example",

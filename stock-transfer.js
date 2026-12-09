@@ -5,6 +5,8 @@
   session: "sweet-shop-pos:session",
 };
 
+const transferOutletId = window.PosDb.getActiveOutletId();
+
 const elements = {
   transferSummary: document.querySelector("#transferSummary"),
   pendingTransfers: document.querySelector("#pendingTransfers"),
@@ -15,6 +17,7 @@ const state = {
   pendingTransfers: [],
   transferHistory: [],
   role: null,
+  acceptingTransfer: false,
 };
 
 initialize();
@@ -32,7 +35,7 @@ async function hydrateState() {
     [STORAGE_KEYS.pendingTransfers]: [],
     [STORAGE_KEYS.transferHistory]: [],
     [STORAGE_KEYS.session]: null,
-  });
+  }, transferOutletId);
 
   state.products = stored[STORAGE_KEYS.products];
   state.pendingTransfers = stored[STORAGE_KEYS.pendingTransfers];
@@ -55,7 +58,7 @@ function startLiveSync() {
     state.pendingTransfers = values[STORAGE_KEYS.pendingTransfers] || [];
     state.transferHistory = values[STORAGE_KEYS.transferHistory] || [];
     render();
-  });
+  }, 5000, () => transferOutletId);
 }
 
 function render() {
@@ -112,7 +115,7 @@ function renderTransfers() {
             <strong>${formatNumber(transfer.quantity)} ${escapeHtml(transfer.unit)}</strong>
           </div>
           <div class="order-row muted">
-            <span>${transfer.transferType === "out" ? "Item Out" : "Item In"}</span>
+            <span>${transfer.transferType === "out" ? "Item Out" : "Item In"}${transfer.destinationOutletName ? ` | To: ${escapeHtml(transfer.destinationOutletName)}` : ""}</span>
             <span>${new Date(transfer.createdAt).toLocaleString("en-IN")}</span>
           </div>
           <div class="order-row muted">
@@ -121,9 +124,8 @@ function renderTransfers() {
           </div>
           <div class="order-row muted">
             <span>Amount: ${formatCurrency(transfer.amount ?? ((transfer.rate || 0) * (transfer.quantity || 0)))}</span>
-            <span>Shelf life: ${escapeHtml(transfer.shelfLife || "-")}</span>
           </div>
-          <button type="button" class="button accent transfer-accept" data-accept-transfer="${transfer.id}">
+          <button type="button" class="button accent transfer-accept" data-accept-transfer="${escapeHtml(transfer.id)}" ${state.acceptingTransfer ? "disabled" : ""}>
             Accept Transfer
           </button>
         </article>
@@ -136,7 +138,8 @@ function renderTransfers() {
   });
 }
 
-function acceptStockTransfer(transferId) {
+async function acceptStockTransfer(transferId) {
+  if (state.acceptingTransfer) return;
   const transfer = state.pendingTransfers.find((item) => item.id === transferId);
   if (!transfer) {
     return;
@@ -159,45 +162,23 @@ function acceptStockTransfer(transferId) {
     return;
   }
 
-  state.products = state.products.map((item) =>
-    item.id === transfer.productId
-      ? {
-          ...item,
-          stock: Number(
-            (
-              item.stock +
-              (transfer.transferType === "out" ? -transfer.quantity : transfer.quantity)
-            ).toFixed(2)
-          ),
-        }
-      : item
-  );
-  state.pendingTransfers = state.pendingTransfers.filter((item) => item.id !== transferId);
-  state.transferHistory = state.transferHistory.map((item) =>
-    item.id === transferId
-      ? {
-          ...item,
-          status: "Accepted",
-          acceptedAt: new Date().toISOString(),
-          acceptedBy: state.role || "User",
-        }
-      : item
-  );
-
-  persistState(STORAGE_KEYS.products, state.products);
-  persistState(STORAGE_KEYS.pendingTransfers, state.pendingTransfers);
-  persistState(STORAGE_KEYS.transferHistory, state.transferHistory);
-  render();
+  state.acceptingTransfer = true;
+  renderTransfers();
+  try {
+    const result = await window.PosDb.acceptStockTransfer(transferId, transferOutletId, transfer.revision ?? 0);
+    state.products = result.products;
+    state.pendingTransfers = result.pendingTransfers;
+    state.transferHistory = result.transferHistory;
+  } catch (error) {
+    window.alert(error.message || "Could not accept the stock transfer.");
+  } finally {
+    state.acceptingTransfer = false;
+    render();
+  }
 }
 
 function getCurrentStock(productId) {
   return state.products.find((item) => item.id === productId)?.stock || 0;
-}
-
-function persistState(key, value) {
-  window.PosDb.save(key, value).catch((error) => {
-    console.error(`Failed to save ${key}`, error);
-  });
 }
 
 function formatCurrency(value) {

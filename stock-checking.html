@@ -11,28 +11,33 @@
       rel="stylesheet"
     />
     <link rel="stylesheet" href="styles.css" />
+    <script src="pos-depth.js"></script>
+    <link rel="stylesheet" href="pos-depth.css" media="screen" />
   </head>
   <body>
     <div class="transfer-layout report-page">
       <section class="panel transfer-shell report-shell">
         <div class="section-header report-toolbar">
           <div>
-            <p class="eyebrow">Admin Dashboard</p>
+            <p id="stockCheckingArea" class="eyebrow">Admin Dashboard</p>
             <h1>Stock Checking</h1>
             <p id="stockCheckingOutlet" class="muted"></p>
           </div>
           <div class="receipt-actions expense-actions report-actions">
-            <button id="startStockChecking" class="button accent" type="button">Start Checking</button>
-            <button id="downloadStockAvailableList" class="button" type="button">Stock Available List</button>
-            <button id="printStockChecking" class="ghost-button" type="button">Print</button>
+            <button id="startStockChecking" class="button accent" type="button" disabled>Start Checking</button>
+            <button id="clearStockCounts" class="ghost-button danger-button" type="button" disabled>Remove All Data</button>
+            <button id="makeStockCheckingPdf" class="button" type="button" disabled>Make PDF</button>
+            <button id="downloadStockAvailableList" class="button" type="button" disabled>Stock Available List</button>
+            <button id="printStockChecking" class="ghost-button" type="button" disabled>Print</button>
             <a
               class="ghost-button transfer-link"
-              href="#"
-              onclick="if (window.history.length > 1) { window.history.back(); } else { window.location.href = 'index.html'; } return false;"
+              id="stockCheckingBack"
+              href="index.html"
             >Back To Dashboard</a>
           </div>
         </div>
 
+        <p id="stockCheckingStatus" class="muted stock-checking-status" role="status"></p>
         <div id="stockCheckingSummary" class="stats report-stats"></div>
 
         <section class="catalog-section report-section">
@@ -44,14 +49,16 @@
 
         <section class="catalog-section report-section">
           <div class="section-header">
-            <h2>Item Wise Stock Value</h2>
+            <h2>Stock Reconciliation</h2>
           </div>
+          <div id="stockCheckingVariance" class="stats report-stats"></div>
           <div id="stockCheckingItems" class="report-table-wrap"></div>
         </section>
       </section>
     </div>
 
     <script src="db.js"></script>
+    <script src="stock-checking-pdf.js"></script>
     <script src="stock-checking.js"></script>
   </body>
 </html>

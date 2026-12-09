@@ -4,6 +4,7 @@ const STORAGE_KEYS = {
 };
 
 const elements = {
+  search: document.querySelector("#lowStockSearch"),
   lowStockSummary: document.querySelector("#lowStockSummary"),
   lowStockPageList: document.querySelector("#lowStockPageList"),
 };
@@ -18,6 +19,7 @@ initialize();
 async function initialize() {
   await hydrateState();
   await hydrateSession();
+  elements.search.addEventListener("input", () => renderList(getLowStockProducts()));
   startLiveSync();
   render();
 }
@@ -92,7 +94,16 @@ function renderList(lowStockProducts) {
     return;
   }
 
-  elements.lowStockPageList.innerHTML = lowStockProducts
+  const query = normalizeName(elements.search.value);
+  const matchingProducts = query ? lowStockProducts.filter((product) =>
+    [product.name, product.hindiName].some((name) => normalizeName(name).includes(query))
+  ) : lowStockProducts;
+  if (!matchingProducts.length) {
+    elements.lowStockPageList.innerHTML = `<div class="empty-state">No low stock items match this name.</div>`;
+    return;
+  }
+
+  elements.lowStockPageList.innerHTML = matchingProducts
     .map(
       (product) => `
         <article class="order-card low-stock-card">
@@ -112,6 +123,10 @@ function renderList(lowStockProducts) {
       `
     )
     .join("");
+}
+
+function normalizeName(value) {
+  return String(value ?? "").trim().toLowerCase();
 }
 
 function formatCurrency(value) {

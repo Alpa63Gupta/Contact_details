@@ -11,6 +11,8 @@
       rel="stylesheet"
     />
     <link rel="stylesheet" href="styles.css" />
+    <script src="pos-depth.js"></script>
+    <link rel="stylesheet" href="pos-depth.css" media="screen" />
   </head>
   <body>
     <div class="transfer-layout">
@@ -52,6 +54,15 @@
           <label>
             Notes
             <input id="expenseNotes" type="text" placeholder="Optional notes" />
+          </label>
+          <label>Payment mode
+            <select id="expensePaymentMode" required>
+              <option value="">Select payment mode</option>
+              <option value="Cash">Cash</option>
+              <option value="UPI">UPI</option>
+              <option value="Card">Card</option>
+              <option value="Other">Other / Bank</option>
+            </select>
           </label>
           <div class="receipt-actions expense-actions">
             <button class="button accent" type="submit">Add Expense</button>

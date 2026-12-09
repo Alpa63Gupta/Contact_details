@@ -7,9 +7,12 @@ const STORAGE_KEYS = {
 
 const elements = {
   ledgerEntryForm: document.querySelector("#ledgerEntryForm"),
+  ledgerEntryHeading: document.querySelector("#ledgerEntryHeading"),
   ledgerEntryId: document.querySelector("#ledgerEntryId"),
   ledgerPartyType: document.querySelector("#ledgerPartyType"),
+  ledgerPartyPicker: document.querySelector("#ledgerPartyPicker"),
   ledgerPartyName: document.querySelector("#ledgerPartyName"),
+  ledgerPartyNameOptions: document.querySelector("#ledgerPartyNameOptions"),
   ledgerEntryType: document.querySelector("#ledgerEntryType"),
   ledgerAmount: document.querySelector("#ledgerAmount"),
   ledgerEntryDate: document.querySelector("#ledgerEntryDate"),
@@ -23,6 +26,7 @@ const elements = {
   ledgerAllVendors: document.querySelector("#ledgerAllVendors"),
   ledgerAllEmployees: document.querySelector("#ledgerAllEmployees"),
   ledgerEntriesNav: document.querySelector("#ledgerEntriesNav"),
+  ledgerRole: document.querySelector("#ledgerRole"),
   ledgerAttendanceNav: document.querySelector("#ledgerAttendanceNav"),
   ledgerEntriesPage: document.querySelector("#ledgerEntriesPage"),
   ledgerAttendancePage: document.querySelector("#ledgerAttendancePage"),
@@ -30,6 +34,10 @@ const elements = {
   ledgerSummary: document.querySelector("#ledgerSummary"),
   ledgerEntries: document.querySelector("#ledgerEntries"),
   createEmployeeProfile: document.querySelector("#createEmployeeProfile"),
+  employeeProfileDialog: document.querySelector("#employeeProfileDialog"),
+  employeeProfileDialogTitle: document.querySelector("#employeeProfileDialogTitle"),
+  employeeProfileClose: document.querySelector("#employeeProfileClose"),
+  employeeProfileList: document.querySelector("#employeeProfileList"),
   employeeProfileForm: document.querySelector("#employeeProfileForm"),
   employeeProfileId: document.querySelector("#employeeProfileId"),
   employeeProfileName: document.querySelector("#employeeProfileName"),
@@ -39,6 +47,7 @@ const elements = {
   employeeProfileSubmit: document.querySelector("#employeeProfileSubmit"),
   employeeProfileCancel: document.querySelector("#employeeProfileCancel"),
   attendanceForm: document.querySelector("#attendanceForm"),
+  attendanceHeading: document.querySelector("#ledgerAttendanceHeading"),
   attendanceId: document.querySelector("#attendanceId"),
   attendanceEmployeeName: document.querySelector("#attendanceEmployeeName"),
   attendanceDate: document.querySelector("#attendanceDate"),
@@ -48,6 +57,9 @@ const elements = {
   attendanceNotes: document.querySelector("#attendanceNotes"),
   attendanceSubmit: document.querySelector("#attendanceSubmit"),
   attendanceCancelEdit: document.querySelector("#attendanceCancelEdit"),
+  attendanceFilters: document.querySelector("#attendanceFilters"),
+  attendanceFilterDate: document.querySelector("#attendanceFilterDate"),
+  attendanceToday: document.querySelector("#attendanceToday"),
   attendanceSummary: document.querySelector("#attendanceSummary"),
   attendanceEntries: document.querySelector("#attendanceEntries"),
 };
@@ -57,6 +69,8 @@ const state = {
   employeeProfiles: [],
   attendance: [],
   role: null,
+  user: null,
+  saving: false,
   editingEntryId: null,
   editingEmployeeProfileId: null,
   editingAttendanceId: null,
@@ -64,6 +78,9 @@ const state = {
   activeLedgerPage: "entries",
   fromDate: getCurrentDateValue(),
   toDate: getCurrentDateValue(),
+  attendanceFilterDate: getLocalDateValue(),
+  partyNameMatches: [],
+  activePartyName: -1,
 };
 
 initialize();
@@ -78,6 +95,24 @@ async function initialize() {
 
 function bindEvents() {
   elements.ledgerEntryForm.addEventListener("submit", handleEntrySubmit);
+  elements.ledgerPartyType.addEventListener("change", closePartyNameOptions);
+  elements.ledgerPartyName.addEventListener("focus", () => renderPartyNameOptions(true));
+  elements.ledgerPartyName.addEventListener("input", () => renderPartyNameOptions(true));
+  elements.ledgerPartyName.addEventListener("click", () => renderPartyNameOptions(true));
+  elements.ledgerPartyName.addEventListener("keydown", handlePartyNameKey);
+  elements.ledgerPartyNameOptions.addEventListener("mousedown", (event) => {
+    if (event.target.closest("[data-party-name-index]")) event.preventDefault();
+  });
+  elements.ledgerPartyNameOptions.addEventListener("click", (event) => {
+    const option = event.target.closest("[data-party-name-index]");
+    if (option) choosePartyName(Number(option.dataset.partyNameIndex));
+  });
+  elements.ledgerPartyPicker.addEventListener("focusout", (event) => {
+    if (!elements.ledgerPartyPicker.contains(event.relatedTarget)) closePartyNameOptions();
+  });
+  document.addEventListener("pointerdown", (event) => {
+    if (!elements.ledgerPartyPicker.contains(event.target)) closePartyNameOptions();
+  });
   elements.ledgerCancelEdit.addEventListener("click", resetLedgerForm);
   elements.ledgerFilters.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -99,7 +134,14 @@ function bindEvents() {
   elements.ledgerEntriesNav.addEventListener("click", () => showLedgerPage("entries"));
   elements.ledgerAttendanceNav.addEventListener("click", () => showLedgerPage("attendance"));
   elements.printLedger.addEventListener("click", () => window.print());
-  elements.createEmployeeProfile.addEventListener("click", openEmployeeProfileForm);
+  window.addEventListener("beforeprint", () => {
+    document.querySelector("#ledgerPrintPeriod").textContent = state.activeLedgerPage === "attendance"
+      ? `Attendance: ${state.attendanceFilterDate}`
+      : `Period: ${state.fromDate} to ${state.toDate}`;
+  });
+  elements.createEmployeeProfile.addEventListener("click", openEmployeeProfileDialog);
+  elements.employeeProfileClose.addEventListener("click", () => elements.employeeProfileDialog.close());
+  elements.employeeProfileDialog.addEventListener("close", resetEmployeeProfileForm);
   elements.employeeProfileForm.addEventListener("submit", handleEmployeeProfileSubmit);
   elements.employeeProfileCancel.addEventListener("click", resetEmployeeProfileForm);
   elements.employeeProfileSalaryMonth.addEventListener("input", syncEmployeeProfileSalaryForMonth);
@@ -108,6 +150,12 @@ function bindEvents() {
   elements.attendanceStatus.addEventListener("input", renderAttendanceCalculation);
   elements.attendanceEmployeeName.addEventListener("input", syncAttendanceSalaryFromProfile);
   elements.attendanceDate.addEventListener("input", syncAttendanceSalaryFromProfile);
+  elements.attendanceFilterDate.value = state.attendanceFilterDate;
+  elements.attendanceFilters.addEventListener("submit", (event) => {
+    event.preventDefault();
+    showAttendanceForDate(elements.attendanceFilterDate.value);
+  });
+  elements.attendanceToday.addEventListener("click", () => showAttendanceForDate(getLocalDateValue()));
 }
 
 async function hydrateState() {
@@ -127,7 +175,8 @@ async function hydrateState() {
 async function hydrateSession() {
   try {
     const session = await window.PosDb.getSession();
-    state.role = session.user?.role || state.role;
+    state.user = session.user;
+    state.role = session.user?.role || null;
   } catch (error) {
     console.warn("Failed to hydrate ledger session", error);
   }
@@ -142,8 +191,9 @@ function startLiveSync() {
   });
 }
 
-function handleEntrySubmit(event) {
+async function handleEntrySubmit(event) {
   event.preventDefault();
+  if (!canSaveLedgerEntry()) return;
 
   const partyName = elements.ledgerPartyName.value.trim();
   const amount = Number(elements.ledgerAmount.value);
@@ -159,23 +209,13 @@ function handleEntrySubmit(event) {
     amount: Number(amount.toFixed(2)),
     notes: elements.ledgerNotes.value.trim(),
     createdAt: `${elements.ledgerEntryDate.value || getCurrentDateValue()}T${new Date().toTimeString().slice(0, 8)}`,
-    createdBy: state.role || "Admin",
     updatedAt: new Date().toISOString(),
   };
 
-  if (state.editingEntryId) {
-    if (!isOwnerRole()) {
-      window.alert("Owner access required to edit ledger entries.");
-      return;
-    }
-    state.entries = state.entries.map((entry) =>
-      entry.id === state.editingEntryId ? { ...entry, ...nextEntry } : entry
-    );
-  } else {
-    state.entries.unshift(nextEntry);
-  }
-
-  persistEntries();
+  if (state.editingEntryId && !isOwnerRole()) return window.alert("Owner access required to edit ledger entries.");
+  const entries = withLedgerEntry(state.entries, nextEntry);
+  if (!await saveLedgerList(STORAGE_KEYS.ledgerEntries, entries)) return;
+  state.entries = entries;
   resetLedgerForm();
   render();
 }
@@ -187,11 +227,13 @@ function render() {
   elements.ledgerEntryDate.value ||= getCurrentDateValue();
   elements.attendanceDate.value ||= getCurrentDateValue();
   renderEmployeeProfileAccess();
+  if (elements.employeeProfileDialog.open) {
+    renderEmployeeProfileList();
+  }
+  renderPartyNameOptions();
   showLedgerPage(state.activeLedgerPage);
 
   const entries = getFilteredEntries();
-  const attendanceEntries = getFilteredAttendance();
-  const attendanceStats = getAttendanceStats(attendanceEntries);
   const vendors = new Set(entries.filter((entry) => entry.partyType === "Vendor").map((entry) => normalizeName(entry.partyName)));
   const employees = new Set(state.employeeProfiles.map((profile) => normalizeName(profile.name)));
   const debitCount = entries.filter((entry) => entry.entryType === "Debit").length;
@@ -208,7 +250,7 @@ function render() {
       ? `
         <article class="stat-card">
           <span>Total Balance</span>
-          <strong>${formatCurrency(totalBalance)}</strong>
+          <strong>${formatLedgerBalance(totalBalance, formatCurrency)}</strong>
         </article>
       `
       : "";
@@ -234,12 +276,100 @@ function render() {
   `;
   elements.ledgerAllVendors.classList.toggle("active", state.partyFilter === "Vendor");
   elements.ledgerAllEmployees.classList.toggle("active", state.partyFilter === "Employee");
-  renderAttendanceTools(attendanceEntries, attendanceStats);
+  renderAttendanceEmployeeList();
+  syncAttendanceSalaryFromProfile();
+  renderAttendanceResults();
 
   if (state.partyFilter === "Vendor" || state.partyFilter === "Employee") {
     renderPartyDetails(entries, state.partyFilter);
   } else {
     renderEntries(entries);
+  }
+}
+
+function renderPartyNameOptions(open = false) {
+  const list = elements.ledgerPartyNameOptions;
+  if (!open && list.hidden) return;
+  const partyType = elements.ledgerPartyType.value;
+  const query = normalizeName(elements.ledgerPartyName.value);
+  const savedNames = [];
+  if (partyType === "Employee") {
+    savedNames.push(...state.employeeProfiles.map((profile) => profile.name));
+  }
+  for (const entry of state.entries) {
+    if (entry.partyType === partyType) {
+      savedNames.push(entry.partyName);
+    }
+  }
+  if (partyType === "Employee") {
+    for (const entry of state.attendance) {
+      savedNames.push(entry.employeeName);
+    }
+  }
+
+  const names = new Map();
+  for (const name of savedNames) {
+    const key = normalizeName(name);
+    if (key && key.includes(query) && !names.has(key)) {
+      names.set(key, String(name).trim());
+    }
+  }
+  const matches = [...names.values()].sort((left, right) => left.localeCompare(right));
+  if (!matches.length) {
+    closePartyNameOptions();
+    return;
+  }
+  if (!list.hidden && matches.length === state.partyNameMatches.length &&
+      matches.every((name, index) => name === state.partyNameMatches[index])) return;
+
+  state.partyNameMatches = matches;
+  state.activePartyName = -1;
+  elements.ledgerPartyName.removeAttribute("aria-activedescendant");
+  list.innerHTML = matches.map((name, index) =>
+    `<li id="ledgerPartyNameOption-${index}" role="option" aria-selected="false" data-party-name-index="${index}">${escapeHtml(name)}</li>`
+  ).join("");
+  list.hidden = false;
+  list.scrollTop = 0;
+  elements.ledgerPartyName.setAttribute("aria-expanded", "true");
+}
+
+function closePartyNameOptions() {
+  if (elements.ledgerPartyNameOptions.hidden) return;
+  elements.ledgerPartyNameOptions.hidden = true;
+  elements.ledgerPartyName.setAttribute("aria-expanded", "false");
+  elements.ledgerPartyName.removeAttribute("aria-activedescendant");
+  state.activePartyName = -1;
+}
+
+function choosePartyName(index) {
+  const name = state.partyNameMatches[index];
+  if (!name) return;
+  elements.ledgerPartyName.value = name;
+  closePartyNameOptions();
+}
+
+function handlePartyNameKey(event) {
+  if (event.isComposing) return;
+  const list = elements.ledgerPartyNameOptions;
+  if (event.key === "Escape" && !list.hidden) {
+    event.preventDefault();
+    closePartyNameOptions();
+  } else if (event.key === "Enter" && !list.hidden && state.activePartyName >= 0) {
+    event.preventDefault();
+    choosePartyName(state.activePartyName);
+  } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    renderPartyNameOptions(true);
+    if (list.hidden) return;
+    event.preventDefault();
+    list.children[state.activePartyName]?.setAttribute("aria-selected", "false");
+    const last = list.children.length - 1;
+    const current = state.activePartyName;
+    state.activePartyName = event.key === "ArrowDown"
+      ? (current >= last ? 0 : current + 1) : (current <= 0 ? last : current - 1);
+    const option = list.children[state.activePartyName];
+    option.setAttribute("aria-selected", "true");
+    elements.ledgerPartyName.setAttribute("aria-activedescendant", option.id);
+    option.scrollIntoView({ block: "nearest" });
   }
 }
 
@@ -250,10 +380,15 @@ function showLedgerPage(page) {
   elements.ledgerAttendancePage.hidden = !isAttendancePage;
   elements.ledgerEntriesNav.classList.toggle("active", !isAttendancePage);
   elements.ledgerAttendanceNav.classList.toggle("active", isAttendancePage);
+  const activeNav = isAttendancePage ? elements.ledgerAttendanceNav : elements.ledgerEntriesNav;
+  const inactiveNav = isAttendancePage ? elements.ledgerEntriesNav : elements.ledgerAttendanceNav;
+  activeNav.setAttribute("aria-current", "page");
+  inactiveNav.removeAttribute("aria-current");
 }
 
-function handleEmployeeProfileSubmit(event) {
+async function handleEmployeeProfileSubmit(event) {
   event.preventDefault();
+  if (!canSaveLedgerEntry()) return;
 
   if (!isOwnerRole()) {
     window.alert("Owner access required to create employee profiles.");
@@ -285,25 +420,19 @@ function handleEmployeeProfileSubmit(event) {
     salaryHistory: nextSalaryHistory,
     notes: elements.employeeProfileNotes.value.trim(),
     createdAt: existingProfile?.createdAt || new Date().toISOString(),
-    createdBy: state.role || "Owner",
     updatedAt: new Date().toISOString(),
   };
 
-  if (state.editingEmployeeProfileId) {
-    state.employeeProfiles = state.employeeProfiles.map((profile) =>
-      profile.id === state.editingEmployeeProfileId ? { ...profile, ...nextProfile } : profile
-    );
-  } else {
-    state.employeeProfiles.unshift(nextProfile);
-  }
-
-  persistEmployeeProfiles();
+  const profiles = withLedgerEntry(state.employeeProfiles, nextProfile);
+  if (!await saveLedgerList(STORAGE_KEYS.employeeProfiles, profiles)) return;
+  state.employeeProfiles = profiles;
   resetEmployeeProfileForm();
   render();
 }
 
-function handleAttendanceSubmit(event) {
+async function handleAttendanceSubmit(event) {
   event.preventDefault();
+  if (!canSaveLedgerEntry()) return;
 
   const employeeProfile = getSelectedEmployeeProfile();
   const employeeName = employeeProfile?.name || "";
@@ -333,25 +462,27 @@ function handleAttendanceSubmit(event) {
     salaryAmount: Number(salaryAmount.toFixed(2)),
     notes: elements.attendanceNotes.value.trim(),
     createdAt: `${attendanceDate}T${new Date().toTimeString().slice(0, 8)}`,
-    createdBy: state.role || "Admin",
     updatedAt: new Date().toISOString(),
   };
 
-  if (state.editingAttendanceId || duplicate) {
-    state.attendance = state.attendance.map((entry) => (entry.id === nextEntry.id ? { ...entry, ...nextEntry } : entry));
-  } else {
-    state.attendance.unshift(nextEntry);
-  }
-
-  persistAttendance();
+  const attendance = withLedgerEntry(state.attendance, nextEntry);
+  if (!await saveLedgerList(STORAGE_KEYS.attendance, attendance)) return;
+  state.attendance = attendance;
   resetAttendanceForm();
+  state.attendanceFilterDate = attendanceDate;
+  elements.attendanceFilterDate.value = attendanceDate;
   render();
 }
 
-function renderAttendanceTools(attendanceEntries, stats) {
-  renderAttendanceEmployeeList();
-  syncAttendanceSalaryFromProfile();
-  renderEmployeeProfileList();
+function showAttendanceForDate(date) {
+  state.attendanceFilterDate = date;
+  elements.attendanceFilterDate.value = date;
+  renderAttendanceResults();
+}
+
+function renderAttendanceResults() {
+  const attendanceEntries = getFilteredAttendance();
+  const stats = getAttendanceStats(attendanceEntries);
   elements.attendanceSummary.innerHTML = `
     <article class="stat-card">
       <span>Present Days</span>
@@ -386,6 +517,7 @@ function renderAttendanceEmployeeList() {
 
 function renderEmployeeProfileAccess() {
   const isOwner = isOwnerRole();
+  elements.ledgerRole.textContent = isOwner ? "Owner Ledger" : "Admin Ledger";
   elements.ledgerAllVendors.hidden = !isOwner;
   elements.ledgerAllEmployees.hidden = !isOwner;
   elements.ledgerAllVendors.disabled = !isOwner;
@@ -395,25 +527,17 @@ function renderEmployeeProfileAccess() {
   elements.createEmployeeProfile.hidden = !isOwner;
   elements.createEmployeeProfile.disabled = !isOwner;
   elements.createEmployeeProfile.style.display = isOwner ? "" : "none";
-  if (!isOwner) {
-    elements.employeeProfileForm.hidden = true;
-    elements.employeeProfileForm.style.display = "none";
-  } else {
-    elements.employeeProfileForm.style.display = "";
+  if (!isOwner && elements.employeeProfileDialog.open) {
+    elements.employeeProfileDialog.close();
   }
 }
 
 function renderEmployeeProfileList() {
-  const existing = document.querySelector("#employeeProfileList");
-  if (existing) {
-    existing.remove();
-  }
-  if (!isOwnerRole() || !state.employeeProfiles.length) {
+  const list = elements.employeeProfileList;
+  if (!state.employeeProfiles.length) {
+    list.innerHTML = `<div class="empty-state">No employee profiles yet.</div>`;
     return;
   }
-  const list = document.createElement("div");
-  list.id = "employeeProfileList";
-  list.className = "history-list";
   list.innerHTML = getSortedEmployeeProfiles()
     .map(
       (profile) => `
@@ -428,26 +552,25 @@ function renderEmployeeProfileList() {
           </div>
           <div class="order-row muted">
             <span>${escapeHtml(profile.notes || "Employee profile")}</span>
+            <span>Added by ${escapeHtml(profile.createdBy || "Not recorded")}</span>
           </div>
         </article>
       `
     )
     .join("");
-  elements.employeeProfileForm.after(list);
   list.querySelectorAll("[data-edit-employee-profile]").forEach((button) => {
     button.addEventListener("click", () => startEditEmployeeProfile(button.dataset.editEmployeeProfile));
   });
 }
 
-function openEmployeeProfileForm() {
+function openEmployeeProfileDialog() {
   if (!isOwnerRole()) {
     window.alert("Owner access required to create employee profiles.");
     return;
   }
-  if (!elements.employeeProfileSalaryMonth.value) {
-    elements.employeeProfileSalaryMonth.value = getCurrentMonthValue();
-  }
-  elements.employeeProfileForm.hidden = false;
+  resetEmployeeProfileForm();
+  renderEmployeeProfileList();
+  elements.employeeProfileDialog.showModal();
   elements.employeeProfileName.focus();
 }
 
@@ -467,8 +590,9 @@ function startEditEmployeeProfile(profileId) {
   elements.employeeProfileSalaryMonth.value = getCurrentMonthValue();
   elements.employeeProfileDailySalary.value = getProfileSalaryForMonth(profile, elements.employeeProfileSalaryMonth.value);
   elements.employeeProfileNotes.value = profile.notes || "";
-  elements.employeeProfileSubmit.textContent = "Save Employee";
-  elements.employeeProfileForm.hidden = false;
+  elements.employeeProfileDialogTitle.textContent = "Edit Employee";
+  elements.employeeProfileSubmit.textContent = "Save Changes";
+  elements.employeeProfileCancel.hidden = false;
   elements.employeeProfileName.focus();
 }
 
@@ -477,8 +601,9 @@ function resetEmployeeProfileForm() {
   elements.employeeProfileForm.reset();
   elements.employeeProfileId.value = "";
   elements.employeeProfileSalaryMonth.value = getCurrentMonthValue();
+  elements.employeeProfileDialogTitle.textContent = "Create Employee";
   elements.employeeProfileSubmit.textContent = "Save Employee";
-  elements.employeeProfileForm.hidden = true;
+  elements.employeeProfileCancel.hidden = true;
 }
 
 function syncEmployeeProfileSalaryForMonth() {
@@ -552,6 +677,7 @@ function startEditAttendance(entryId) {
   elements.attendanceDate.value = getDateKey(entry.createdAt);
   elements.attendanceStatus.value = entry.status;
   elements.attendanceNotes.value = entry.notes || "";
+  elements.attendanceHeading.textContent = "Edit Attendance";
   elements.attendanceSubmit.textContent = "Save Attendance";
   elements.attendanceCancelEdit.hidden = false;
   syncAttendanceSalaryFromProfile();
@@ -560,6 +686,7 @@ function startEditAttendance(entryId) {
 
 function resetAttendanceForm() {
   state.editingAttendanceId = null;
+  elements.attendanceHeading.textContent = "Mark Attendance";
   elements.attendanceForm.reset();
   elements.attendanceId.value = "";
   elements.attendanceStatus.value = "Present";
@@ -587,7 +714,7 @@ function renderPartyDetails(entries, partyType) {
                   <span class="product-tag">${escapeHtml(partyType)}</span>
                   <h2>${escapeHtml(party.name)}</h2>
                 </div>
-                <strong class="${party.balance >= 0 ? "text-success" : "text-danger"}">${formatCurrency(party.balance)}</strong>
+                <strong class="${party.balance >= 0 ? "text-success" : "text-danger"}">${formatLedgerBalance(party.balance, formatCurrency)}</strong>
               </div>
               <div class="item-detail-grid">
                 <div class="item-detail-field">
@@ -600,7 +727,7 @@ function renderPartyDetails(entries, partyType) {
                 </div>
                 <div class="item-detail-field">
                   <span>Balance</span>
-                  <strong>${formatCurrency(party.balance)}</strong>
+                  <strong>${formatLedgerBalance(party.balance, formatCurrency)}</strong>
                 </div>
                 <div class="item-detail-field">
                   <span>Entries</span>
@@ -678,7 +805,7 @@ function renderEntries(entries) {
           <th>Amount</th>
           <th>Notes</th>
           <th>Added By</th>
-          ${isOwnerRole() ? "<th>Action</th>" : ""}
+          ${isOwnerRole() ? '<th class="ledger-print-hide">Action</th>' : ""}
         </tr>
       </thead>
       <tbody>
@@ -695,7 +822,7 @@ function renderEntries(entries) {
                 <td>${escapeHtml(entry.createdBy || "Admin")}</td>
                 ${
                   isOwnerRole()
-                    ? `<td><button type="button" class="ghost-button" data-edit-ledger="${escapeHtml(entry.id)}">Edit</button></td>`
+                    ? `<td class="ledger-print-hide"><button type="button" class="ghost-button" data-edit-ledger="${escapeHtml(entry.id)}">Edit</button></td>`
                     : ""
                 }
               </tr>
@@ -731,19 +858,24 @@ function startEditEntry(entryId) {
   elements.ledgerAmount.value = entry.amount;
   elements.ledgerEntryDate.value = new Date(entry.createdAt).toISOString().slice(0, 10);
   elements.ledgerNotes.value = entry.notes || "";
+  elements.ledgerEntryHeading.textContent = "Edit Entry";
   elements.ledgerSubmit.textContent = "Save Entry";
   elements.ledgerCancelEdit.hidden = false;
+  renderPartyNameOptions();
   elements.ledgerPartyName.focus();
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
 function resetLedgerForm() {
   state.editingEntryId = null;
+  closePartyNameOptions();
+  elements.ledgerEntryHeading.textContent = "New Entry";
   elements.ledgerEntryForm.reset();
   elements.ledgerEntryId.value = "";
   elements.ledgerSubmit.textContent = "Add Entry";
   elements.ledgerCancelEdit.hidden = true;
   elements.ledgerEntryDate.value = getCurrentDateValue();
+  renderPartyNameOptions();
 }
 
 function getFilteredEntries() {
@@ -755,7 +887,7 @@ function getFilteredEntries() {
 
 function getFilteredAttendance() {
   return state.attendance
-    .filter((entry) => isWithinRange(entry.createdAt))
+    .filter((entry) => getDateKey(entry.createdAt) === state.attendanceFilterDate)
     .sort((left, right) => new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime());
 }
 
@@ -863,22 +995,32 @@ function getSalaryStructureText(profile) {
     .join(" | ");
 }
 
-function persistEntries() {
-  window.PosDb.save(STORAGE_KEYS.ledgerEntries, state.entries).catch((error) => {
-    console.error("Failed to save ledger entries", error);
-  });
+function canSaveLedgerEntry() {
+  if (state.saving) return false;
+  if (["Admin", "Owner"].includes(state.user?.role)) return true;
+  window.alert("Log in as Admin or Owner before saving.");
+  return false;
 }
 
-function persistEmployeeProfiles() {
-  window.PosDb.save(STORAGE_KEYS.employeeProfiles, state.employeeProfiles).catch((error) => {
-    console.error("Failed to save employee profiles", error);
-  });
+function withLedgerEntry(entries, next) {
+  if (entries.some(({ id }) => id === next.id)) {
+    return entries.map((entry) => entry.id === next.id ? { ...entry, ...next } : entry);
+  }
+  return [{ ...next, createdBy: state.user.displayName || state.user.username,
+    createdByUsername: state.user.username }, ...entries];
 }
 
-function persistAttendance() {
-  window.PosDb.save(STORAGE_KEYS.attendance, state.attendance).catch((error) => {
-    console.error("Failed to save employee attendance", error);
-  });
+async function saveLedgerList(key, rows) {
+  state.saving = true;
+  try {
+    await window.PosDb.save(key, rows);
+    return true;
+  } catch (error) {
+    window.alert(error.message || "Could not save entry.");
+    return false;
+  } finally {
+    state.saving = false;
+  }
 }
 
 function normalizeDateRange() {
@@ -913,6 +1055,13 @@ function getMonthKey(value) {
 
 function getCurrentDateValue() {
   return new Date().toISOString().slice(0, 10);
+}
+
+function getLocalDateValue() {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${now.getFullYear()}-${month}-${day}`;
 }
 
 function getCurrentMonthValue() {

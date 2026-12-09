@@ -106,7 +106,8 @@
     });
 
     if (!response.ok) {
-      throw new Error(`Request failed: ${response.status}`);
+      const result = await response.json().catch(() => null);
+      throw Object.assign(new Error(result?.error || `Request failed: ${response.status}`), { status: response.status });
     }
 
     return response.json();
@@ -200,31 +201,23 @@
     return outlets;
   }
 
-  async function saveOutlets(outlets) {
-    const normalized = outlets.map(normalizeOutlet);
-    if (!normalized.some((outlet) => outlet.id === DEFAULT_OUTLET.id)) {
-      normalized.unshift(DEFAULT_OUTLET);
-    }
-    await save(OUTLETS_KEY, normalized);
-    return normalized;
+  async function createOutlet(name) {
+    const result = await requestJson("/api/outlets", {
+      method: "POST",
+      body: JSON.stringify({ name }),
+    });
+    return normalizeOutlet(result.outlet);
   }
 
-  async function createOutlet(name) {
-    const cleanName = String(name || "").trim();
-    if (!cleanName) {
-      throw new Error("Outlet name is required.");
-    }
-    const outlets = await getOutlets();
-    let baseId = normalizeOutletId(cleanName);
-    let id = baseId;
-    let index = 2;
-    while (outlets.some((outlet) => outlet.id === id)) {
-      id = `${baseId}-${index}`;
-      index += 1;
-    }
-    const nextOutlet = { id, name: cleanName, createdAt: new Date().toISOString() };
-    await saveOutlets([...outlets, nextOutlet]);
-    return nextOutlet;
+  async function renameOutlet(id, name) {
+    return requestJson(`/api/outlets/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ name }),
+    });
+  }
+
+  async function deleteOutlet(id) {
+    return requestJson(`/api/outlets/${encodeURIComponent(id)}`, { method: "DELETE" });
   }
 
   async function getActiveOutlet() {
@@ -233,11 +226,11 @@
     return outlets.find((outlet) => outlet.id === outletId) || outlets[0] || DEFAULT_OUTLET;
   }
 
-  async function loadMany(defaults) {
+  async function loadMany(defaults, outletId = getActiveOutletId()) {
     const keyedDefaults = {};
     const keyMap = {};
     Object.entries(defaults).forEach(([key, value]) => {
-      const scopedKey = getScopedKey(key);
+      const scopedKey = getScopedKey(key, outletId);
       keyedDefaults[scopedKey] = value;
       keyMap[scopedKey] = key;
     });
@@ -270,27 +263,32 @@
       try {
         Object.assign(entries, await loadSharedMany(sharedDefaults));
       } catch (error) {
-        console.warn("Falling back to local shared storage", error);
-        const sharedEntries = await Promise.all(
-          Object.entries(sharedDefaults).map(async ([key, fallback]) => {
-            const value = await getLocal(key);
-            return [key, value === undefined ? fallback : value];
-          })
-        );
-        Object.assign(entries, Object.fromEntries(sharedEntries));
+        if ([401, 403].includes(error.status)) {
+          Object.assign(entries, sharedDefaults);
+        } else {
+          console.warn("Falling back to local shared storage", error);
+          const sharedEntries = await Promise.all(
+            Object.entries(sharedDefaults).map(async ([key, fallback]) => {
+              const value = await getLocal(key);
+              return [key, value === undefined ? fallback : value];
+            })
+          );
+          Object.assign(entries, Object.fromEntries(sharedEntries));
+        }
       }
     }
 
     return Object.fromEntries(Object.entries(entries).map(([key, value]) => [keyMap[key] || key, value]));
   }
 
-  async function save(key, value) {
-    const scopedKey = getScopedKey(key);
+  async function save(key, value, outletId = getActiveOutletId()) {
+    const scopedKey = getScopedKey(key, outletId);
     if (isSharedStorageKey(scopedKey)) {
       try {
         await saveShared(scopedKey, value);
         return;
       } catch (error) {
+        if (error.status || COMPANY_SHARED_KEYS.has(key) || key === "sweet-shop-pos:expenses") throw error;
         console.warn(`Falling back to local save for ${scopedKey}`, error);
       }
     }
@@ -298,10 +296,10 @@
     await saveLocal(scopedKey, value);
   }
 
-  async function login(role, password) {
+  async function login(role, password, options = {}) {
     return requestJson(`${AUTH_BASE}/login`, {
       method: "POST",
-      body: JSON.stringify({ role, password }),
+      body: JSON.stringify({ ...options, role, password }),
     });
   }
 
@@ -355,28 +353,89 @@
     });
   }
 
-  async function completeOrder(order) {
+  async function completeOrder(order, outletId = getActiveOutletId()) {
     return requestJson("/api/orders/complete", {
       method: "POST",
-      body: JSON.stringify({ order, outletId: getActiveOutletId() }),
+      body: JSON.stringify({ order, outletId }),
     });
+  }
+
+  function saveProducts(products, outletId = getActiveOutletId()) {
+    return saveShared(getScopedKey("sweet-shop-pos:products", outletId), products);
+  }
+
+  async function requestStockTransfer(action, payload) {
+    const response = await fetch(`/api/stock-transfers/${action}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Could not update the stock transfer.");
+    return result;
+  }
+
+  function sendStockTransfer(transfer, outletId = getActiveOutletId()) {
+    return requestStockTransfer("send", { transfer, outletId });
+  }
+
+  function acceptStockTransfer(transferId, outletId = getActiveOutletId(), revision = 0) {
+    return requestStockTransfer("accept", { transferId, outletId, revision });
+  }
+
+  function updateStockTransfer(transferId, outletId, revision, transfer) {
+    return requestJson(`/api/stock-transfers/${encodeURIComponent(transferId)}`, {
+      method: "PATCH", body: JSON.stringify({ outletId, revision, transfer }),
+    });
+  }
+
+  function deleteStockTransfer(transferId, outletId, revision) {
+    return requestJson(`/api/stock-transfers/${encodeURIComponent(transferId)}`, {
+      method: "DELETE", body: JSON.stringify({ outletId, revision }),
+    });
+  }
+
+  async function claimOrderPrint(invoiceId, mode, outletId = getActiveOutletId()) {
+    const result = await requestJson("/api/orders/claim-print", {
+      method: "POST",
+      body: JSON.stringify({ invoiceId, mode, outletId }),
+    });
+    return result.claimed === true;
+  }
+
+  async function getProductPhotos(outletId) {
+    const result = await requestJson(`/api/product-photos?outletId=${encodeURIComponent(outletId)}`);
+    return result.photos || {};
   }
 
   async function downloadBackup() {
     return requestText("/api/admin/backup");
   }
 
-  function watch(keys, callback, intervalMs = 5000) {
+  function watch(keys, callback, intervalMs = 5000, getOutletId = getActiveOutletId) {
     let previousSnapshot = "";
+    let polling = false;
 
     async function poll() {
-      const defaults = Object.fromEntries(keys.map((key) => [key, null]));
-      const values = await loadMany(defaults);
-      const nextSnapshot = JSON.stringify(values);
-      if (previousSnapshot && previousSnapshot !== nextSnapshot) {
-        callback(values);
+      if (polling) {
+        return;
       }
-      previousSnapshot = nextSnapshot;
+      polling = true;
+      try {
+        const outletId = getOutletId();
+        const defaults = Object.fromEntries(keys.map((key) => [key, null]));
+        const values = await loadMany(defaults, outletId);
+        if (outletId !== getOutletId()) {
+          return;
+        }
+        const nextSnapshot = JSON.stringify([outletId, values]);
+        if (previousSnapshot && previousSnapshot !== nextSnapshot) {
+          callback(values);
+        }
+        previousSnapshot = nextSnapshot;
+      } finally {
+        polling = false;
+      }
     }
 
     poll().catch((error) => console.warn("Initial watch poll failed", error));
@@ -388,16 +447,22 @@
   }
 
   window.PosDb = {
+    acceptStockTransfer,
+    deleteStockTransfer,
+    updateStockTransfer,
+    claimOrderPrint,
     completeOrder,
     createOutlet,
     createOwnerEmployee,
     deleteOwnerEmployee,
+    deleteOutlet,
     downloadBackup,
     getActiveOutlet,
     getActiveOutletId,
     getAuditLogs,
     getOutlets,
     getOwnerEmployees,
+    getProductPhotos,
     getServerInfo,
     getSession,
     login,
@@ -405,7 +470,9 @@
     logout,
     restoreBackup,
     save,
-    saveOutlets,
+    saveProducts,
+    sendStockTransfer,
+    renameOutlet,
     setActiveOutletId,
     updateOwnerEmployee,
     watch,

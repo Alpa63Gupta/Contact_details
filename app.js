@@ -5,19 +5,21 @@
   session: "sweet-shop-pos:session",
   pendingTransfers: "sweet-shop-pos:pending-transfers",
   transferHistory: "sweet-shop-pos:transfer-history",
-  cart: "sweet-shop-pos:cart",
   search: "sweet-shop-pos:search",
   activeCategory: "sweet-shop-pos:active-category",
-  customerName: "sweet-shop-pos:customer-name",
-  discount: "sweet-shop-pos:discount",
-  taxRate: "sweet-shop-pos:tax-rate",
-  paymentMethod: "sweet-shop-pos:payment-method",
   posSidebarCollapsed: "sweet-shop-pos:pos-sidebar-collapsed",
   theme: "sweet-shop-pos:theme",
 };
 
 const GST_RATE = 5;
 const GST_HALF_RATE = GST_RATE / 2;
+const OWNER_BILL_TIME_ZONE = "Asia/Kolkata";
+const ownerBillDateFormat = new Intl.DateTimeFormat("en-CA", {
+  timeZone: OWNER_BILL_TIME_ZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
 
 const seedProducts = [
   { id: crypto.randomUUID(), name: "Kaju Katli", hindiName: "à¤•à¤¾à¤œà¥‚ à¤•à¤¤à¤²à¥€", category: "Sweets", tokenDepartment: "Sweets Counter", unit: "kg", price: 920, stock: 18, minStock: 5 },
@@ -34,62 +36,72 @@ const state = {
   expenses: [],
   pendingTransfers: [],
   transferHistory: [],
+  stockTransferCatalog: null,
+  editingStockTransfer: null,
+  stockTransferBusy: false,
   outlets: [],
+  outletUpdatePending: false,
   activeOutletId: window.PosDb?.getActiveOutletId?.() || "main",
   cart: [],
+  heldBills: [],
+  operatorId: null,
+  billDraftBusy: false,
   search: "",
   activeCategory: "All",
   pendingProductId: null,
+  orderService: null,
+  productPhotoFallbacks: null,
   role: null,
   customerName: "",
   discount: "0",
   taxRate: "0",
-  paymentMethod: "Cash",
+  salePending: false,
   recentOrdersDateFilter: new Date().toISOString().slice(0, 10),
   adminDateFilter: new Date().toISOString().slice(0, 10),
   ownerDateFilter: new Date().toISOString().slice(0, 10),
+  ownerBillDate: "",
   editingOrderInvoiceId: null,
+  editingOrderRevision: null,
+  ownerBillBusy: false,
   ownerEmployees: [],
   editingEmployeeUsername: null,
   activeReceiptOrder: null,
-  activeReceiptMode: "bill",
   allowTokenPrint: true,
-  tokenPrintQueue: [],
-  tokenPrintOrder: null,
-  tokenPrintIndex: 0,
+  printBusy: false,
+  usedPrints: new Set(),
   currentView: "login",
   serverInfo: null,
   posSidebarCollapsed: false,
   ownerActiveSection: "snapshot",
   theme: window.localStorage.getItem("sweet-shop-pos:theme") || "light",
-  splitPayments: {
-    Cash: "0",
-    Card: "0",
-    UPI: "0",
-    Credit: "0",
-  },
 };
 
 const elements = {
   loginScreen: document.querySelector("#loginScreen"),
   loginMessage: document.querySelector("#loginMessage"),
+  cashierLoginForm: document.querySelector("#cashierLoginForm"),
+  cashierLoginId: document.querySelector("#cashierLoginId"),
+  adminLoginId: document.querySelector("#adminLoginId"),
+  warehouseLoginId: document.querySelector("#warehouseLoginId"),
   ownerPassword: document.querySelector("#ownerPassword"),
   adminPassword: document.querySelector("#adminPassword"),
   cashierPassword: document.querySelector("#cashierPassword"),
   cashierOutletSelect: document.querySelector("#cashierOutletSelect"),
+  warehouseLoginForm: document.querySelector("#warehouseLoginForm"),
+  warehousePassword: document.querySelector("#warehousePassword"),
   loginOwner: document.querySelector("#loginOwner"),
   loginAdmin: document.querySelector("#loginAdmin"),
-  loginCashier: document.querySelector("#loginCashier"),
   logoutButton: document.querySelector("#logoutButton"),
   userRole: document.querySelector("#userRole"),
   posOutletName: document.querySelector("#posOutletName"),
+  compactPosOutlet: document.querySelector("#compactPosOutlet"),
+  compactBillCount: document.querySelector("#compactBillCount"),
   posBackDashboard: document.querySelector("#posBackDashboard"),
   appLayout: document.querySelector("#appLayout"),
   adminLayout: document.querySelector("#adminLayout"),
   ownerLayout: document.querySelector("#ownerLayout"),
   adminLogoutButton: document.querySelector("#adminLogoutButton"),
   ownerLogoutButton: document.querySelector("#ownerLogoutButton"),
-  adminMenu: document.querySelector("#adminMenu"),
   adminStockChecking: document.querySelector("#adminStockChecking"),
   adminLowStock: document.querySelector("#adminLowStock"),
   adminStockTransfer: document.querySelector("#adminStockTransfer"),
@@ -103,8 +115,8 @@ const elements = {
   adminDateFilter: document.querySelector("#adminDateFilter"),
   adminOrders: document.querySelector("#adminOrders"),
   ownerViewPos: document.querySelector("#ownerViewPos"),
+  ownerManageItems: document.querySelector("#ownerManageItems"),
   ownerEmployeesButton: document.querySelector("#ownerEmployeesButton"),
-  ownerMenu: document.querySelector("#ownerMenu"),
   ownerLowStock: document.querySelector("#ownerLowStock"),
   ownerStockTransfer: document.querySelector("#ownerStockTransfer"),
   ownerExpense: document.querySelector("#ownerExpense"),
@@ -112,7 +124,11 @@ const elements = {
   ownerReports: document.querySelector("#ownerReports"),
   ownerLedger: document.querySelector("#ownerLedger"),
   ownerTodayGlance: document.querySelector("#ownerTodayGlance"),
-  ownerRecentBillEdit: document.querySelector("#ownerRecentBillEdit"),
+  ownerDailyBills: document.querySelector("#ownerDailyBills"),
+  ownerProfitLoss: document.querySelector("#ownerProfitLoss"),
+  ownerBillDate: document.querySelector("#ownerBillDate"),
+  ownerBillsToday: document.querySelector("#ownerBillsToday"),
+  ownerBillCount: document.querySelector("#ownerBillCount"),
   ownerTodayReport: document.querySelector("#ownerTodayReport"),
   ownerBackup: document.querySelector("#ownerBackup"),
   ownerRestore: document.querySelector("#ownerRestore"),
@@ -120,10 +136,16 @@ const elements = {
   ownerOutletSelect: document.querySelector("#ownerOutletSelect"),
   ownerOutletName: document.querySelector("#ownerOutletName"),
   ownerAddOutlet: document.querySelector("#ownerAddOutlet"),
+  ownerRenameOutlet: document.querySelector("#ownerRenameOutlet"),
+  ownerDeleteOutlet: document.querySelector("#ownerDeleteOutlet"),
+  outletEditDialog: document.querySelector("#outletEditDialog"),
+  outletEditForm: document.querySelector("#outletEditForm"),
+  outletEditName: document.querySelector("#outletEditName"),
+  cancelOutletEdit: document.querySelector("#cancelOutletEdit"),
+  saveOutletEdit: document.querySelector("#saveOutletEdit"),
   posNavRecentOrders: document.querySelector("#posNavRecentOrders"),
   posLowStock: document.querySelector("#posLowStock"),
   posExpense: document.querySelector("#posExpense"),
-  posReports: document.querySelector("#posReports"),
   posStockTransfer: document.querySelector("#posStockTransfer"),
   posStockReceiveHistory: document.querySelector("#posStockReceiveHistory"),
   posStockTransferCount: document.querySelector("#posStockTransferCount"),
@@ -134,6 +156,8 @@ const elements = {
   ownerEmployeeForm: document.querySelector("#ownerEmployeeForm"),
   ownerEmployeeName: document.querySelector("#ownerEmployeeName"),
   ownerEmployeeAccess: document.querySelector("#ownerEmployeeAccess"),
+  ownerEmployeeOutlet: document.querySelector("#ownerEmployeeOutlet"),
+  ownerEmployeeOutletField: document.querySelector("#ownerEmployeeOutletField"),
   ownerEmployeePassword: document.querySelector("#ownerEmployeePassword"),
   ownerEmployeeUsername: document.querySelector("#ownerEmployeeUsername"),
   ownerEmployeeSubmit: document.querySelector("#ownerEmployeeSubmit"),
@@ -150,11 +174,27 @@ const elements = {
   searchInput: document.querySelector("#searchInput"),
   posSidebarToggle: document.querySelector("#posSidebarToggle"),
   categoryFilters: document.querySelector("#categoryFilters"),
+  catalogScroll: document.querySelector("#catalogScroll"),
   catalog: document.querySelector("#catalog"),
   cartItems: document.querySelector("#cartItems"),
+  orderServiceDialog: document.querySelector("#orderServiceDialog"),
+  cancelOrderService: document.querySelector("#cancelOrderService"),
+  selectTakeaway: document.querySelector("#selectTakeaway"),
+  selectDineIn: document.querySelector("#selectDineIn"),
+  dineInForm: document.querySelector("#dineInForm"),
+  dineInTag: document.querySelector("#dineInTag"),
+  dineInItems: document.querySelector("#dineInItems"),
+  selectAllDineInItems: document.querySelector("#selectAllDineInItems"),
+  dineInItemsError: document.querySelector("#dineInItemsError"),
   discount: document.querySelector("#discount"),
   taxRate: document.querySelector("#taxRate"),
-  paymentMethod: document.querySelector("#paymentMethod"),
+  paymentDialog: document.querySelector("#paymentDialog"),
+  paymentForm: document.querySelector("#paymentForm"),
+  paymentOrderService: document.querySelector("#paymentOrderService"),
+  paymentTotal: document.querySelector("#paymentTotal"),
+  confirmPayment: document.querySelector("#confirmPayment"),
+  cancelPayment: document.querySelector("#cancelPayment"),
+  paymentModes: document.querySelector("#paymentModes"),
   splitPaymentSection: document.querySelector("#splitPaymentSection"),
   splitCash: document.querySelector("#splitCash"),
   splitCard: document.querySelector("#splitCard"),
@@ -163,6 +203,16 @@ const elements = {
   splitPaymentSummary: document.querySelector("#splitPaymentSummary"),
   customerName: document.querySelector("#customerName"),
   clearCart: document.querySelector("#clearCart"),
+  holdBill: document.querySelector("#holdBill"),
+  holdPaymentBill: document.querySelector("#holdPaymentBill"),
+  openBillWaitlist: document.querySelector("#openBillWaitlist"),
+  closeBillWaitlist: document.querySelector("#closeBillWaitlist"),
+  billWaitlistCount: document.querySelector("#billWaitlistCount"),
+  billWaitlistDialog: document.querySelector("#billWaitlistDialog"),
+  billWaitlist: document.querySelector("#billWaitlist"),
+  billDraftStatus: document.querySelector("#billDraftStatus"),
+  billWaitlistStatus: document.querySelector("#billWaitlistStatus"),
+  billPaymentHoldStatus: document.querySelector("#billPaymentHoldStatus"),
   checkoutButton: document.querySelector("#checkoutButton"),
   summary: document.querySelector("#summary"),
   stats: document.querySelector("#stats"),
@@ -187,14 +237,17 @@ const elements = {
   dialogQuantity: document.querySelector("#dialogQuantity"),
   calculatedQuantity: document.querySelector("#calculatedQuantity"),
   stockTransferDialog: document.querySelector("#stockTransferDialog"),
+  stockTransferTitle: document.querySelector("#stockTransferTitle"),
   stockTransferForm: document.querySelector("#stockTransferForm"),
   cancelStockTransfer: document.querySelector("#cancelStockTransfer"),
   stockTransferItem: document.querySelector("#stockTransferItem"),
   stockTransferItemList: document.querySelector("#stockTransferItemList"),
   stockTransferType: document.querySelector("#stockTransferType"),
+  stockTransferDestination: document.querySelector("#stockTransferDestination"),
   stockTransferQuantity: document.querySelector("#stockTransferQuantity"),
-  stockTransferShelfLifeWrap: document.querySelector("#stockTransferShelfLifeWrap"),
-  stockTransferShelfLife: document.querySelector("#stockTransferShelfLife"),
+  stockTransferStatus: document.querySelector("#stockTransferStatus"),
+  cancelStockTransferEdit: document.querySelector("#cancelStockTransferEdit"),
+  sendStockTransfer: document.querySelector("#sendStockTransfer"),
   stockTransferDateFilter: document.querySelector("#stockTransferDateFilter"),
   stockTransferHistory: document.querySelector("#stockTransferHistory"),
   ownerEmployeeDialog: document.querySelector("#ownerEmployeeDialog"),
@@ -229,11 +282,20 @@ async function initialize() {
 }
 
 function bindEvents() {
+  for (const layout of [elements.appLayout, elements.adminLayout, elements.ownerLayout]) {
+    for (const button of layout.querySelectorAll("[data-compact-target]")) {
+      button.addEventListener("click", () => showCompactPane(layout, button.dataset.compactTarget));
+    }
+  }
   elements.loginOwner.addEventListener("click", () => login("Owner", elements.ownerPassword.value));
   elements.loginAdmin.addEventListener("click", () => login("Admin", elements.adminPassword.value));
-  elements.loginCashier.addEventListener("click", () => login("Cashier", elements.cashierPassword.value));
-  elements.cashierOutletSelect.addEventListener("change", (event) => {
-    state.activeOutletId = window.PosDb.setActiveOutletId(event.target.value);
+  elements.cashierLoginForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    login("Cashier", elements.cashierPassword.value);
+  });
+  elements.warehouseLoginForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    login("Warehouse", elements.warehousePassword.value);
   });
   document.querySelectorAll("[data-theme-toggle]").forEach((button) => {
     button.addEventListener("click", toggleTheme);
@@ -242,7 +304,6 @@ function bindEvents() {
   elements.posBackDashboard.addEventListener("click", returnToRoleDashboard);
   elements.adminLogoutButton.addEventListener("click", logout);
   elements.ownerLogoutButton.addEventListener("click", logout);
-  elements.adminMenu.addEventListener("click", openAdminMenuPage);
   elements.adminStockChecking.addEventListener("click", openStockCheckingPage);
   elements.adminLowStock.addEventListener("click", openLowStockPage);
   elements.adminStockTransfer.addEventListener("click", openStockTransferDialog);
@@ -257,8 +318,10 @@ function bindEvents() {
     renderAdmin();
   });
   elements.ownerViewPos.addEventListener("click", openPosFromOwner);
+  elements.ownerManageItems.addEventListener("click", () => {
+    if (state.role === "Owner") window.location.href = "admin-menu.html";
+  });
   elements.ownerEmployeesButton.addEventListener("click", openOwnerEmployeeDialog);
-  elements.ownerMenu.addEventListener("click", openAdminMenuPage);
   elements.ownerLowStock.addEventListener("click", openLowStockPage);
   elements.ownerStockTransfer.addEventListener("click", openStockTransferDialog);
   elements.ownerExpense.addEventListener("click", openExpensePage);
@@ -266,7 +329,18 @@ function bindEvents() {
   elements.ownerReports.addEventListener("click", () => showOwnerSection("reports"));
   elements.ownerLedger.addEventListener("click", openLedgerPage);
   elements.ownerTodayGlance.addEventListener("click", openPosTodayGlancePage);
-  elements.ownerRecentBillEdit.addEventListener("click", () => showOwnerSection("recentBills"));
+  elements.ownerDailyBills.addEventListener("click", () => showOwnerSection("dailyBills"));
+  elements.ownerProfitLoss.addEventListener("click", () => {
+    if (state.role === "Owner") window.location.href = "owner-profit-loss.html";
+  });
+  elements.ownerBillDate.addEventListener("change", () => {
+    state.ownerBillDate = elements.ownerBillDate.value;
+    renderOwnerBills();
+  });
+  elements.ownerBillsToday.addEventListener("click", () => {
+    state.ownerBillDate = "";
+    renderOwnerBills();
+  });
   elements.ownerTodayReport.addEventListener("click", openTodayAllReportDialog);
   document.querySelectorAll("[data-owner-section-button]").forEach((button) => {
     button.addEventListener("click", () => showOwnerSection(button.dataset.ownerSectionButton));
@@ -276,12 +350,20 @@ function bindEvents() {
   elements.ownerRestoreFile.addEventListener("change", restoreDatabaseBackup);
   elements.ownerOutletSelect.addEventListener("change", (event) => switchOutlet(event.target.value));
   elements.ownerAddOutlet.addEventListener("click", () => createOutletFromInput(elements.ownerOutletName));
+  elements.ownerRenameOutlet.addEventListener("click", openOutletEditDialog);
+  elements.ownerDeleteOutlet.addEventListener("click", deleteSelectedOutlet);
+  elements.outletEditForm.addEventListener("submit", saveOutletName);
+  elements.cancelOutletEdit.addEventListener("click", () => elements.outletEditDialog.close());
+  elements.outletEditDialog.addEventListener("cancel", (event) => {
+    if (state.outletUpdatePending) event.preventDefault();
+  });
   elements.ownerEmployeeForm.addEventListener("submit", handleOwnerEmployeeSubmit);
+  elements.ownerEmployeeAccess.addEventListener("change", () => syncOwnerEmployeeOutlet());
   elements.ownerEmployeeDialogClose.addEventListener("click", closeOwnerEmployeeDialog);
   elements.ownerEmployeeCancelEdit.addEventListener("click", resetOwnerEmployeeForm);
   elements.ownerTodayReportForm.addEventListener("submit", handleTodayAllReportSubmit);
   elements.ownerTodayReportToday.addEventListener("click", () => {
-    elements.ownerTodayReportDate.value = getCurrentDateValue();
+    elements.ownerTodayReportDate.value = getOwnerBillDate();
   });
   elements.ownerTodayReportCancel.addEventListener("click", () => elements.ownerTodayReportDialog.close());
   elements.ownerDateFilter.addEventListener("input", (event) => {
@@ -291,64 +373,111 @@ function bindEvents() {
   elements.posNavRecentOrders.addEventListener("click", openPosRecentOrdersPage);
   elements.posLowStock.addEventListener("click", openLowStockPage);
   elements.posExpense.addEventListener("click", openExpensePage);
-  elements.posReports.addEventListener("click", openReportsPage);
   elements.posStockTransfer.addEventListener("click", openStockTransferPage);
   elements.posStockReceiveHistory.addEventListener("click", openStockReceiveHistoryPage);
   elements.posSidebarToggle.addEventListener("click", togglePosSidebar);
+  elements.categoryFilters.addEventListener("wheel", scrollCategoryFilters, { passive: false });
+  elements.categoryFilters.addEventListener("click", selectCategoryFilter);
   elements.searchInput.addEventListener("input", (event) => {
     state.search = event.target.value.trim().toLowerCase();
     persistState(STORAGE_KEYS.search, state.search);
+    elements.catalogScroll.scrollTop = 0;
     renderCatalog();
   });
   elements.discount.addEventListener("input", (event) => {
     state.discount = event.target.value || "0";
-    persistState(STORAGE_KEYS.discount, state.discount);
+    persistCurrentBill();
     renderSummary();
   });
   elements.taxRate.addEventListener("input", (event) => {
     state.taxRate = event.target.value || "0";
-    persistState(STORAGE_KEYS.taxRate, state.taxRate);
+    persistCurrentBill();
     renderSummary();
   });
-  elements.paymentMethod.addEventListener("change", (event) => {
-    state.paymentMethod = event.target.value || "Cash";
-    persistState(STORAGE_KEYS.paymentMethod, state.paymentMethod);
-    renderSummary();
-  });
-  [elements.splitCash, elements.splitCard, elements.splitUpi, elements.splitCredit].forEach((input) => {
-    input.addEventListener("input", renderSummary);
+  elements.paymentModes.addEventListener("change", renderPayment);
+  elements.splitPaymentSection.addEventListener("input", renderPayment);
+  elements.paymentForm.addEventListener("submit", completeSale);
+  elements.cancelPayment.addEventListener("click", () => elements.paymentDialog.close());
+  elements.paymentDialog.addEventListener("cancel", (event) => {
+    if (state.salePending || state.billDraftBusy) event.preventDefault();
   });
   elements.customerName.addEventListener("input", (event) => {
     state.customerName = event.target.value;
-    persistState(STORAGE_KEYS.customerName, state.customerName);
+    persistCurrentBill();
   });
   elements.recentOrdersDateFilter?.addEventListener("input", (event) => {
     state.recentOrdersDateFilter = event.target.value || getCurrentDateValue();
     renderOrders();
   });
   elements.clearCart.addEventListener("click", clearCart);
-  elements.checkoutButton.addEventListener("click", completeSale);
+  elements.holdBill.addEventListener("click", holdCurrentBill);
+  elements.holdPaymentBill.addEventListener("click", holdCurrentBill);
+  elements.openBillWaitlist.addEventListener("click", () => {
+    setWaitlistStatus("");
+    renderBillWaitlist();
+    elements.billWaitlistDialog.showModal();
+  });
+  elements.closeBillWaitlist.addEventListener("click", () => elements.billWaitlistDialog.close());
+  elements.billWaitlistDialog.addEventListener("cancel", (event) => {
+    if (state.billDraftBusy) event.preventDefault();
+  });
+  elements.billWaitlist.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-held-bill]");
+    if (button?.dataset.action === "resume") resumeHeldBill(button.dataset.heldBill);
+    else if (button?.dataset.action === "discard") discardHeldBill(button.dataset.heldBill);
+  });
+  elements.cancelOrderService.addEventListener("click", () => elements.orderServiceDialog.close());
+  elements.selectTakeaway.addEventListener("click", () => setOrderService("Takeaway"));
+  elements.selectDineIn.addEventListener("click", showDineInTagField);
+  elements.dineInForm.addEventListener("submit", submitDineInTag);
+  elements.dineInTag.addEventListener("input", () => elements.dineInTag.setCustomValidity(""));
+  elements.dineInItems.addEventListener("change", syncDineInItemSelection);
+  elements.selectAllDineInItems.addEventListener("change", () => {
+    for (const input of getDineInItemInputs()) input.checked = elements.selectAllDineInItems.checked;
+    syncDineInItemSelection();
+  });
+  elements.checkoutButton.addEventListener("click", openOrderServiceDialog);
   elements.printReceipt.addEventListener("click", () => printReceiptForMode("bill"));
   elements.printToken.addEventListener("click", () => printReceiptForMode("token"));
-  window.addEventListener("afterprint", handleAfterPrint);
   elements.closeReceipt.addEventListener("click", () => elements.receiptDialog.close());
-  elements.confirmationPrint.addEventListener("click", () => {
-      elements.confirmationDialog.close();
-      printReceiptForMode("bill");
-    });
-  elements.confirmationPrintToken.addEventListener("click", () => {
-      elements.confirmationDialog.close();
-      printReceiptForMode("token");
-    });
+  elements.confirmationPrint.addEventListener("click", () => printReceiptForMode("bill"));
+  elements.confirmationPrintToken.addEventListener("click", () => printReceiptForMode("token"));
   elements.confirmationClose.addEventListener("click", () => elements.confirmationDialog.close());
+  [elements.receiptDialog, elements.confirmationDialog].forEach((dialog) => {
+    dialog.addEventListener("cancel", (event) => {
+      if (state.printBusy) event.preventDefault();
+    });
+  });
   elements.addItemForm.addEventListener("submit", handleAddItemSubmit);
   elements.cancelAddItem.addEventListener("click", closeAddItemDialog);
+  elements.addItemDialog.addEventListener("cancel", (event) => {
+    event.preventDefault();
+    closeAddItemDialog();
+  });
   elements.stockTransferForm.addEventListener("submit", handleStockTransferSubmit);
   elements.cancelStockTransfer.addEventListener("click", closeStockTransferDialog);
-  elements.stockTransferType.addEventListener("change", syncStockTransferShelfLife);
+  elements.stockTransferType.addEventListener("change", () => resetStockTransferDestination());
+  elements.stockTransferDestination.addEventListener("change", loadStockTransferCatalog);
+  elements.stockTransferDialog.addEventListener("cancel", (event) => {
+    if (state.stockTransferBusy) event.preventDefault();
+  });
+  elements.cancelStockTransferEdit.addEventListener("click", () => resetStockTransferForm());
+  elements.stockTransferHistory.addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-transfer-action]");
+    if (state.role !== "Owner" || state.stockTransferBusy || !button) return;
+    const entry = state.pendingTransfers.find(({ id }) => id === button.dataset.transferId);
+    if (!entry) return;
+    if (button.dataset.transferAction === "edit") {
+      resetStockTransferForm(entry);
+      elements.stockTransferType.focus();
+    } else deletePendingStockTransfer(entry);
+  });
   elements.stockTransferDateFilter.addEventListener("input", renderStockTransferHistory);
   elements.ownerEditOrderForm.addEventListener("submit", handleOwnerOrderEditSubmit);
   elements.ownerEditOrderCancel.addEventListener("click", closeOwnerEditOrderDialog);
+  elements.ownerEditOrderDialog.addEventListener("cancel", (event) => {
+    if (state.ownerBillBusy) event.preventDefault();
+  });
   elements.ownerDeleteBill.addEventListener("click", deleteOwnerBill);
   [elements.ownerEditDiscount, elements.ownerEditTaxRate].forEach((input) => {
     input.addEventListener("input", renderOwnerEditOrderSummary);
@@ -371,23 +500,29 @@ function applyTheme() {
 }
 
 async function hydrateState() {
+  const requestedOutletId = state.activeOutletId;
   await hydrateOutlets();
+  if (requestedOutletId !== state.activeOutletId) return;
+  if (!state.outlets.some((outlet) => outlet.id === requestedOutletId)) {
+    state.activeOutletId = window.PosDb.setActiveOutletId("main");
+  }
+  const outletId = state.activeOutletId;
+  const billKey = counterBillKey();
   const stored = await window.PosDb.loadMany({
     [STORAGE_KEYS.products]: seedProducts,
     [STORAGE_KEYS.orders]: [],
     [STORAGE_KEYS.expenses]: [],
     [STORAGE_KEYS.pendingTransfers]: [],
     [STORAGE_KEYS.transferHistory]: [],
-    [STORAGE_KEYS.cart]: [],
     [STORAGE_KEYS.search]: "",
     [STORAGE_KEYS.activeCategory]: "All",
     [STORAGE_KEYS.session]: null,
-    [STORAGE_KEYS.customerName]: "",
-    [STORAGE_KEYS.discount]: "0",
-  [STORAGE_KEYS.taxRate]: "0",
-    [STORAGE_KEYS.paymentMethod]: "Cash",
+    ...(billKey ? { [billKey]: null } : {}),
     [STORAGE_KEYS.posSidebarCollapsed]: false,
-  });
+  }, outletId);
+  if (outletId !== state.activeOutletId || billKey !== counterBillKey()) {
+    return;
+  }
 
   state.products = stored[STORAGE_KEYS.products].map((product) => ({
     ...product,
@@ -397,26 +532,24 @@ async function hydrateState() {
   state.expenses = stored[STORAGE_KEYS.expenses];
   state.pendingTransfers = stored[STORAGE_KEYS.pendingTransfers];
   state.transferHistory = stored[STORAGE_KEYS.transferHistory];
-  state.cart = stored[STORAGE_KEYS.cart];
+  const bills = billKey ? stored[billKey] : null;
+  restoreCurrentBill(bills?.current);
+  state.heldBills = bills?.held || [];
+  setBillDraftStatus("");
   state.search = stored[STORAGE_KEYS.search];
   state.activeCategory = stored[STORAGE_KEYS.activeCategory];
   state.role = null;
   state.currentView = "login";
-  state.customerName = stored[STORAGE_KEYS.customerName];
-  state.discount = String(stored[STORAGE_KEYS.discount] ?? "0");
-  state.taxRate = String(stored[STORAGE_KEYS.taxRate] ?? "0");
-  state.paymentMethod = stored[STORAGE_KEYS.paymentMethod] || "Cash";
   state.posSidebarCollapsed = Boolean(stored[STORAGE_KEYS.posSidebarCollapsed]);
+  return outletId;
 }
 
 async function hydrateOutlets() {
   try {
     state.outlets = await window.PosDb.getOutlets();
-    state.activeOutletId = window.PosDb.getActiveOutletId();
   } catch (error) {
     console.warn("Failed to load outlets", error);
     state.outlets = [{ id: "main", name: "Main Outlet" }];
-    state.activeOutletId = "main";
   }
 }
 
@@ -439,7 +572,9 @@ function startLiveSync() {
       state.pendingTransfers = values[STORAGE_KEYS.pendingTransfers] || [];
       state.transferHistory = values[STORAGE_KEYS.transferHistory] || [];
       render();
-    }
+    },
+    5000,
+    () => state.activeOutletId
   );
 }
 
@@ -588,25 +723,95 @@ function renderOutletControls() {
     if (!select) {
       return;
     }
+    const selectedId = select === elements.cashierOutletSelect && !state.role &&
+      outlets.some(({ id }) => id === select.value) ? select.value : activeOutlet.id;
     select.innerHTML = options;
-    select.value = activeOutlet.id;
+    select.value = selectedId;
   });
 
   if (elements.posOutletName) {
     elements.posOutletName.textContent = activeOutlet ? `Outlet: ${activeOutlet.name}` : "";
+    elements.compactPosOutlet.textContent = activeOutlet?.name || "";
   }
+  elements.ownerRenameOutlet.disabled = state.role !== "Owner" || Boolean(state.outletUpdatePending);
+  elements.ownerDeleteOutlet.disabled = elements.ownerRenameOutlet.disabled || activeOutlet.id === "main";
+  elements.ownerDeleteOutlet.title = activeOutlet.id === "main" ? "The main outlet cannot be deleted" : "";
 }
 
 async function switchOutlet(outletId) {
   const previousRole = state.role;
   const previousView = state.currentView;
-  window.PosDb.setActiveOutletId(outletId);
-  await hydrateState();
+  const nextOutletId = window.PosDb.setActiveOutletId(outletId);
+  state.activeOutletId = nextOutletId;
+  const loadedOutletId = await hydrateState();
+  if (!loadedOutletId || state.activeOutletId !== loadedOutletId) {
+    return;
+  }
   state.role = previousRole;
   state.currentView = previousView;
-  state.cart = [];
-  await window.PosDb.save(STORAGE_KEYS.cart, state.cart);
   render();
+  if (state.role === "Cashier" || state.currentView === "POS") {
+    refreshProductPhotoFallbacks();
+  }
+}
+
+function openOutletEditDialog() {
+  if (state.role !== "Owner" || state.outletUpdatePending) return;
+  const outlet = state.outlets.find(({ id }) => id === state.activeOutletId);
+  if (!outlet) return;
+  elements.outletEditForm.dataset.outletId = outlet.id;
+  elements.outletEditName.value = outlet.name;
+  elements.outletEditDialog.showModal();
+  elements.outletEditName.select();
+}
+
+async function saveOutletName(event) {
+  event.preventDefault();
+  if (state.role !== "Owner" || state.outletUpdatePending) return;
+  const name = elements.outletEditName.value.trim();
+  if (!name) {
+    window.alert("Enter an outlet name.");
+    return;
+  }
+
+  state.outletUpdatePending = true;
+  elements.saveOutletEdit.disabled = true;
+  elements.cancelOutletEdit.disabled = true;
+  try {
+    await window.PosDb.renameOutlet(elements.outletEditForm.dataset.outletId, name);
+    await hydrateOutlets();
+    elements.outletEditDialog.close();
+  } catch (error) {
+    window.alert(error.message || "Could not rename outlet.");
+  } finally {
+    state.outletUpdatePending = false;
+    elements.saveOutletEdit.disabled = false;
+    elements.cancelOutletEdit.disabled = false;
+    renderOutletControls();
+  }
+}
+
+async function deleteSelectedOutlet() {
+  if (state.role !== "Owner" || state.outletUpdatePending) return;
+  const outlet = state.outlets.find(({ id }) => id === state.activeOutletId);
+  if (!outlet || outlet.id === "main") return;
+  if (!window.confirm(`Remove "${outlet.name}" from the outlet list? Its bills and stock records will be kept.`)) return;
+
+  state.outletUpdatePending = true;
+  elements.ownerDeleteOutlet.disabled = true;
+  try {
+    await window.PosDb.deleteOutlet(outlet.id);
+    if (state.activeOutletId === outlet.id) {
+      await switchOutlet("main");
+    } else {
+      await hydrateOutlets();
+    }
+  } catch (error) {
+    window.alert(error.message || "Could not delete outlet.");
+  } finally {
+    state.outletUpdatePending = false;
+    renderOutletControls();
+  }
 }
 
 async function createOutletFromInput(input) {
@@ -626,25 +831,44 @@ async function createOutletFromInput(input) {
 }
 
 async function login(role, password) {
+  if (state.loginPending) return;
+  state.loginPending = true;
   try {
-    if (role === "Cashier" && elements.cashierOutletSelect.value) {
-      state.activeOutletId = window.PosDb.setActiveOutletId(elements.cashierOutletSelect.value);
+    const username = { Cashier: elements.cashierLoginId.value, Admin: elements.adminLoginId.value,
+      Warehouse: elements.warehouseLoginId.value }[role];
+    const session = await window.PosDb.login(role, password, {
+      username, outletId: role === "Cashier" ? elements.cashierOutletSelect.value : undefined,
+    });
+    if (session.user?.outletId) {
+      state.activeOutletId = window.PosDb.setActiveOutletId(session.user.outletId);
     }
-    const session = await window.PosDb.login(role, password);
     const nextRole = session.user?.role || null;
+    if (nextRole === "Warehouse") {
+      window.location.assign("warehouse.html");
+      return;
+    }
     state.role = nextRole;
+    state.operatorId = session.user?.username || null;
     state.currentView = nextRole;
     persistState(STORAGE_KEYS.session, nextRole);
     await hydrateState();
     state.role = nextRole;
     state.currentView = nextRole || "login";
+    showCompactPane(elements.appLayout, "catalog");
+    showCompactPane(elements.ownerLayout, "overview");
+    showCompactPane(elements.adminLayout, "overview");
     clearLoginInputs();
     showLoginMessage("");
     await fetchOwnerEmployees();
     await fetchServerInfo();
     render();
+    if (state.role === "Cashier") {
+      refreshProductPhotoFallbacks();
+    }
   } catch (error) {
-    showLoginMessage("Wrong password.");
+    showLoginMessage(error.message || "Could not log in.");
+  } finally {
+    state.loginPending = false;
   }
 }
 
@@ -655,6 +879,9 @@ async function logout() {
     console.warn("Logout failed", error);
   }
   state.role = null;
+  state.operatorId = null;
+  state.heldBills = [];
+  restoreCurrentBill();
   state.currentView = "login";
   state.serverInfo = null;
   persistState(STORAGE_KEYS.session, null);
@@ -680,12 +907,21 @@ function renderAuth() {
   renderPosSidebarToggle();
 }
 
+function showCompactPane(layout, pane) {
+  layout.dataset.compactView = pane;
+  for (const button of layout.querySelectorAll("[data-compact-target]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.compactTarget === pane));
+  }
+}
+
 function renderPosSidebarToggle() {
   if (!elements.posSidebarToggle) {
     return;
   }
 
-  elements.posSidebarToggle.textContent = state.posSidebarCollapsed ? "â˜°" : "Ã—";
+  elements.posSidebarToggle.querySelector("use").setAttribute(
+    "href", `ledger-icons.svg#panel-left-${state.posSidebarCollapsed ? "open" : "close"}`
+  );
   elements.posSidebarToggle.setAttribute(
     "aria-label",
     state.posSidebarCollapsed ? "Open quick actions" : "Hide quick actions"
@@ -697,8 +933,10 @@ function openPosFromAdmin() {
     return;
   }
   state.currentView = "POS";
+  showCompactPane(elements.appLayout, "catalog");
   elements.userRole.textContent = `${state.role} Session`;
   renderAuth();
+  refreshProductPhotoFallbacks();
 }
 
 function openPosFromOwner() {
@@ -729,6 +967,7 @@ function clearLoginInputs() {
   elements.ownerPassword.value = "";
   elements.adminPassword.value = "";
   elements.cashierPassword.value = "";
+  elements.warehousePassword.value = "";
 }
 
 function requireAdmin() {
@@ -750,12 +989,20 @@ function clearAllOrders() {
 
 function renderFilters() {
   const categories = ["All", ...new Set(state.products.map((product) => product.category))];
-  const buttonsMarkup = categories
+  const strip = elements.categoryFilters;
+  const buttons = Array.from(strip.children);
+  if (buttons.length === categories.length &&
+      buttons.every((button, index) => button.dataset.category === categories[index])) {
+    updateCategorySelection();
+    return;
+  }
+
+  strip.innerHTML = categories
     .map(
       (category) => `
         <button
           type="button"
-          class="filter-button ${category === state.activeCategory ? "active" : ""}"
+          class="filter-button"
           data-category="${escapeHtml(category)}"
         >
           ${escapeHtml(category)}
@@ -764,19 +1011,62 @@ function renderFilters() {
     )
     .join("");
 
-  elements.categoryFilters.innerHTML = buttonsMarkup;
-  bindCategoryButtons(elements.categoryFilters);
+  updateCategorySelection();
 }
 
-function bindCategoryButtons(container) {
-  container.querySelectorAll("button").forEach((button) => {
-    button.addEventListener("click", () => {
-      state.activeCategory = button.dataset.category;
-      persistState(STORAGE_KEYS.activeCategory, state.activeCategory);
+function updateCategorySelection() {
+  for (const button of elements.categoryFilters.children) {
+    const active = button.dataset.category === state.activeCategory;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+  }
+}
+
+function selectCategoryFilter(event) {
+  const button = event.target.closest("button[data-category]");
+  if (!button || button.dataset.category === state.activeCategory) {
+    return;
+  }
+  state.activeCategory = button.dataset.category;
+  persistState(STORAGE_KEYS.activeCategory, state.activeCategory);
+  updateCategorySelection();
+  elements.catalogScroll.scrollTop = 0;
+  renderCatalog();
+}
+
+function scrollCategoryFilters(event) {
+  if (event.ctrlKey || event.shiftKey || event.deltaX || !event.deltaY) {
+    return;
+  }
+  const strip = event.currentTarget;
+  const maxScroll = strip.scrollWidth - strip.clientWidth;
+  const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? strip.clientWidth : 1;
+  const next = Math.max(0, Math.min(maxScroll, strip.scrollLeft + event.deltaY * scale));
+  if (next !== strip.scrollLeft) {
+    event.preventDefault();
+    strip.scrollLeft = next;
+  }
+}
+
+async function refreshProductPhotoFallbacks() {
+  const outletId = state.activeOutletId;
+  try {
+    const photos = await window.PosDb.getProductPhotos(outletId);
+    if (state.role && state.activeOutletId === outletId) {
+      state.productPhotoFallbacks = { outletId, photos };
       renderCatalog();
-      renderFilters();
-    });
-  });
+    }
+  } catch (error) {
+    console.warn("Could not load matching item photos", error);
+  }
+}
+
+function getPosProductPhoto(product) {
+  if (product.photo != null) {
+    return getProductPhoto(product.photo);
+  }
+  const fallback = state.productPhotoFallbacks;
+  return fallback?.outletId === state.activeOutletId ? getProductPhoto(fallback.photos[product.id]) : "";
 }
 
 function renderCatalog() {
@@ -795,10 +1085,12 @@ function renderCatalog() {
   }
 
   elements.catalog.innerHTML = products
-    .map(
-      (product) => `
+    .map((product) => {
+      const photo = renderProductPhoto({ photo: getPosProductPhoto(product) }, { eager: true });
+      return `
         <article class="product-card">
           <span class="product-tag">${escapeHtml(product.category)}</span>
+          ${photo ? `<div class="product-photo-frame">${photo}</div>` : ""}
           <div>
             <h3>${escapeHtml(product.name)}</h3>
             <div class="product-meta">
@@ -812,8 +1104,8 @@ function renderCatalog() {
             <button type="button" class="button" data-add="${product.id}">Add</button>
           </div>
         </article>
-      `
-    )
+      `;
+    })
     .join("");
 
   elements.catalog.querySelectorAll("[data-add]").forEach((button) => {
@@ -835,29 +1127,147 @@ function openAddItemDialog(productId) {
   elements.addItemDialog.showModal();
 }
 
+function openOrderServiceDialog() {
+  if (!state.cart.length) {
+    window.alert("Cart is empty.");
+    return;
+  }
+  elements.dineInTag.value = state.orderService?.tagNumber || "";
+  elements.dineInTag.setCustomValidity("");
+  const taggedIds = new Set(state.orderService?.taggedProductIds || []);
+  elements.dineInItems.innerHTML = state.cart.map((item) => `
+    <label class="dine-in-product-option">
+      <input type="checkbox" name="taggedProduct" value="${escapeHtml(item.id)}"${taggedIds.has(String(item.id)) ? " checked" : ""} />
+      <span>${escapeHtml(item.name)} (${formatNumber(item.quantity)} ${escapeHtml(item.unit)})</span>
+    </label>
+  `).join("");
+  syncDineInItemSelection();
+  const wasDineIn = state.orderService?.orderType === "Dine In";
+  elements.dineInForm.hidden = !wasDineIn;
+  elements.selectDineIn.setAttribute("aria-expanded", String(wasDineIn));
+  elements.orderServiceDialog.showModal();
+}
+
+function getDineInItemInputs() {
+  return [...elements.dineInItems.querySelectorAll('input[name="taggedProduct"]')];
+}
+
+function syncDineInItemSelection() {
+  const inputs = getDineInItemInputs();
+  const count = inputs.filter((input) => input.checked).length;
+  elements.selectAllDineInItems.checked = count > 0 && count === inputs.length;
+  elements.selectAllDineInItems.indeterminate = count > 0 && count < inputs.length;
+  elements.dineInItemsError.hidden = true;
+}
+
+function showDineInTagField() {
+  elements.dineInForm.hidden = false;
+  elements.selectDineIn.setAttribute("aria-expanded", "true");
+  elements.dineInTag.focus();
+}
+
+function submitDineInTag(event) {
+  event.preventDefault();
+  const tagNumber = elements.dineInTag.value.trim();
+  if (!tagNumber) {
+    elements.dineInTag.setCustomValidity("Enter the tag number.");
+    elements.dineInTag.reportValidity();
+    return;
+  }
+  const inputs = getDineInItemInputs();
+  const taggedProductIds = inputs.filter((input) => input.checked).map((input) => input.value);
+  if (!taggedProductIds.length) {
+    elements.dineInItemsError.hidden = false;
+    inputs[0]?.focus();
+    return;
+  }
+  setOrderService("Dine In", tagNumber, taggedProductIds);
+}
+
+function setOrderService(orderType, tagNumber = "", taggedProductIds = []) {
+  state.orderService = { orderType, tagNumber, taggedProductIds };
+  persistCurrentBill();
+  elements.orderServiceDialog.close();
+  openPaymentDialog();
+}
+
 function openStockTransferDialog() {
   if (!requireAdmin()) {
     return;
   }
 
-  elements.stockTransferItemList.innerHTML = state.products
-    .map(
-      (product) =>
-          `<option value="${escapeHtml(product.name)}" label="${escapeHtml(`${product.name} (${formatNumber(product.stock)} ${product.unit})`)}"></option>`
-    )
-    .join("");
-  elements.stockTransferItem.value = "";
-  elements.stockTransferType.value = "in";
-  elements.stockTransferQuantity.value = "";
-  elements.stockTransferShelfLife.value = "";
   elements.stockTransferDateFilter.value = "";
-  syncStockTransferShelfLife();
+  resetStockTransferForm();
   renderStockTransferHistory();
   elements.stockTransferDialog.showModal();
 }
 
 function closeStockTransferDialog() {
+  state.stockTransferCatalog = null;
   elements.stockTransferDialog.close();
+}
+
+async function resetStockTransferForm(entry = null) {
+  state.editingStockTransfer = entry;
+  elements.stockTransferTitle.textContent = entry ? "Edit Transfer Request" : "Stock Transfer";
+  elements.sendStockTransfer.textContent = entry ? "Save Changes" : "Send Request";
+  elements.cancelStockTransferEdit.hidden = !entry;
+  elements.stockTransferType.value = entry?.transferType || "in";
+  elements.stockTransferItem.value = "";
+  elements.stockTransferQuantity.value = entry?.quantity ?? "";
+  setStockTransferStatus("");
+  const preferred = entry ? entry.destinationOutletId ?? (entry.transferType === "out" ? "__other__" : state.activeOutletId) : undefined;
+  const loading = resetStockTransferDestination(preferred);
+  const catalog = state.stockTransferCatalog;
+  await loading;
+  if (entry && state.editingStockTransfer === entry && state.stockTransferCatalog === catalog && catalog.products) {
+    const item = catalog.products.find(({ id }) => id === entry.productId);
+    elements.stockTransferItem.value = item?.name || entry.productName;
+  }
+}
+
+function resetStockTransferDestination(preferred) {
+  const isItemOut = elements.stockTransferType.value === "out";
+  const outlets = state.outlets.filter((outlet) => !isItemOut || outlet.id !== state.activeOutletId);
+  const options = outlets.map((outlet) =>
+    `<option value="${escapeHtml(outlet.id)}">${escapeHtml(outlet.name)}</option>`
+  ).join("");
+  elements.stockTransferDestination.innerHTML =
+    '<option value="" disabled>Select a shop</option>' + options +
+    (isItemOut ? '<option value="__other__">Other destination</option>' : "");
+  elements.stockTransferDestination.value = preferred ?? (isItemOut ? "" : state.activeOutletId);
+  return loadStockTransferCatalog();
+}
+
+async function loadStockTransferCatalog() {
+  const destinationId = elements.stockTransferDestination.value;
+  const outletId = elements.stockTransferType.value === "out" ? state.activeOutletId : destinationId;
+  const catalog = { outletId, products: null };
+  const previous = state.stockTransferCatalog;
+  state.stockTransferCatalog = catalog;
+  const item = elements.stockTransferItem;
+  if (previous?.outletId !== outletId) item.value = "";
+  item.disabled = true;
+  elements.stockTransferItemList.innerHTML = "";
+  if (!destinationId) return;
+  item.placeholder = "Loading items...";
+  let products;
+  try {
+    products = outletId === state.activeOutletId ? state.products : (await window.PosDb.loadMany({
+      [STORAGE_KEYS.products]: [],
+    }, outletId))[STORAGE_KEYS.products];
+  } catch (error) {
+    if (state.stockTransferCatalog === catalog) item.placeholder = "Could not load items";
+    console.warn("Could not load transfer catalog", error);
+    return;
+  }
+  if (state.stockTransferCatalog !== catalog) return;
+  catalog.products = products;
+  item.disabled = false;
+  item.placeholder = "Type item name";
+  elements.stockTransferItemList.innerHTML = products.map((product) =>
+    `<option value="${escapeHtml(product.name)}" label="${escapeHtml(`${product.name} (${formatNumber(product.stock)} ${product.unit})`)}"></option>`
+  ).join("");
 }
 
 function scrollToSection(element) {
@@ -879,10 +1289,6 @@ function openExpensePage() {
   window.location.href = "expense.html";
 }
 
-function openReportsPage() {
-  window.location.href = "reports.html";
-}
-
 function openPosTodayGlancePage() {
   window.location.href = "pos-today.html";
 }
@@ -896,19 +1302,15 @@ function openLedgerPage() {
 }
 
 function openTodayAllReportDialog() {
-  elements.ownerTodayReportDate.value = getCurrentDateValue();
+  elements.ownerTodayReportDate.max = elements.ownerTodayReportDate.value = getOwnerBillDate();
   elements.ownerTodayReportDialog.showModal();
 }
 
 function handleTodayAllReportSubmit(event) {
   event.preventDefault();
-  const reportDate = elements.ownerTodayReportDate.value || getCurrentDateValue();
+  const reportDate = elements.ownerTodayReportDate.value || getOwnerBillDate();
   elements.ownerTodayReportDialog.close();
   window.location.href = `today-report.html?date=${encodeURIComponent(reportDate)}&pdf=1`;
-}
-
-function openAdminMenuPage() {
-  window.location.href = "admin-menu.html";
 }
 
 function openLowStockPage() {
@@ -919,18 +1321,21 @@ function openStockCheckingPage() {
   window.location.href = "stock-checking.html";
 }
 
-function handleStockTransferSubmit(event) {
+async function handleStockTransferSubmit(event) {
   event.preventDefault();
 
-  if (!requireAdmin()) {
+  if (state.stockTransferBusy || !requireAdmin()) {
     return;
   }
 
   const itemQuery = elements.stockTransferItem.value.trim();
   const transferType = elements.stockTransferType.value;
+  const destination = elements.stockTransferDestination;
+  const outletId = transferType === "in" ? destination.value : state.activeOutletId;
+  const catalog = state.stockTransferCatalog;
+  if (!destination.value || catalog?.outletId !== outletId || !catalog.products) return;
   const quantityToAdd = Number(elements.stockTransferQuantity.value);
-  const shelfLife = transferType === "in" ? elements.stockTransferShelfLife.value.trim() : "";
-  const product = resolveStockTransferProduct(itemQuery);
+  const product = resolveStockTransferProduct(itemQuery, catalog.products);
 
   if (!product || quantityToAdd <= 0) {
     if (!product) {
@@ -944,170 +1349,84 @@ function handleStockTransferSubmit(event) {
     return;
   }
 
+  const editing = state.editingStockTransfer;
+  if (editing && state.role !== "Owner") return;
   const confirmed = window.confirm(
-    `Send stock ${transferType === "in" ? "in" : "out"} request for ${formatNumber(quantityToAdd)} ${product.unit} ${transferType === "in" ? "to" : "from"} ${product.name}?`
+    `${editing ? "Update request to" : "Send"} ${formatNumber(quantityToAdd)} ${product.unit} of ${product.name} to ${destination.selectedOptions[0].textContent}?`
   );
   if (!confirmed) {
     return;
   }
 
-  const transferId = crypto.randomUUID();
-  const createdAt = new Date().toISOString();
-  const quantity = Number(quantityToAdd.toFixed(2));
-  const rate = Number(product.price || 0);
-  const amount = Number((rate * quantityToAdd).toFixed(2));
-  const transferPayload = {
-    id: transferId,
-    productId: product.id,
-    productName: product.name,
-    quantity,
-    unit: product.unit,
-    rate,
-    amount,
-    shelfLife,
-    transferType,
-    createdAt,
-    requestedBy: state.role || "Admin",
-  };
+  const payload = { productId: product.id, quantity: quantityToAdd, transferType,
+    destinationOutletId: destination.value === "__other__" ? null : destination.value };
+  const requestOutlet = state.activeOutletId;
+  const destinationName = destination.selectedOptions[0].textContent;
+  setStockTransferBusy(true);
+  try {
+    if (editing) {
+      const result = await window.PosDb.updateStockTransfer(editing.id, requestOutlet, editing.revision ?? 0, payload);
+      applyStockTransferLists(result, requestOutlet);
+      await resetStockTransferForm();
+      setStockTransferStatus(result.outletId === requestOutlet ? "Request updated." : `Request updated and moved to ${destinationName}.`);
+    } else {
+      const result = await window.PosDb.sendStockTransfer({ id: crypto.randomUUID(), ...payload }, outletId);
+      closeStockTransferDialog();
+      applyStockTransferLists(result, outletId);
+    }
+  } catch (error) {
+    setStockTransferStatus(error.message || "Could not save the transfer request.", true);
+  } finally {
+    setStockTransferBusy(false);
+  }
+}
 
-  state.pendingTransfers.unshift(transferPayload);
-  state.transferHistory.unshift({
-    ...transferPayload,
-    status: "Pending",
-    acceptedAt: null,
-    acceptedBy: null,
-  });
+function setStockTransferStatus(message, error = false) {
+  elements.stockTransferStatus.hidden = !message;
+  elements.stockTransferStatus.textContent = message;
+  elements.stockTransferStatus.classList.toggle("text-danger", error);
+}
 
-  persistState(STORAGE_KEYS.pendingTransfers, state.pendingTransfers);
-  persistState(STORAGE_KEYS.transferHistory, state.transferHistory);
-  printStockTransferSlip(transferPayload);
-  closeStockTransferDialog();
+function setStockTransferBusy(busy) {
+  state.stockTransferBusy = busy;
+  elements.stockTransferForm.inert = busy;
+}
+
+function applyStockTransferLists(result, outletId) {
+  if (state.activeOutletId !== outletId) return;
+  state.pendingTransfers = result.pendingTransfers;
+  state.transferHistory = result.transferHistory;
   render();
 }
 
-function syncStockTransferShelfLife() {
-  const isStockIn = elements.stockTransferType.value === "in";
-  elements.stockTransferShelfLifeWrap.hidden = !isStockIn;
-  elements.stockTransferShelfLife.disabled = !isStockIn;
-  if (!isStockIn) {
-    elements.stockTransferShelfLife.value = "";
+async function deletePendingStockTransfer(entry) {
+  if (!window.confirm(`Delete this pending transfer for ${entry.productName}? Stock will not change.`)) return;
+  const outletId = state.activeOutletId;
+  setStockTransferBusy(true);
+  try {
+    const result = await window.PosDb.deleteStockTransfer(entry.id, outletId, entry.revision ?? 0);
+    applyStockTransferLists(result, outletId);
+    if (state.editingStockTransfer?.id === entry.id) await resetStockTransferForm();
+    setStockTransferStatus("Pending request deleted.");
+  } catch (error) {
+    setStockTransferStatus(error.message || "Could not delete the transfer request.", true);
+  } finally {
+    setStockTransferBusy(false);
   }
 }
 
-function printStockTransferSlip(transfer) {
-  const bytes = buildStockTransferSlipPdf(transfer);
-  const blob = new Blob([bytes], { type: "application/pdf" });
-  const url = URL.createObjectURL(blob);
-  const frame = document.createElement("iframe");
-  frame.className = "print-frame";
-  frame.setAttribute("aria-hidden", "true");
-  frame.style.position = "fixed";
-  frame.style.right = "0";
-  frame.style.bottom = "0";
-  frame.style.width = "1px";
-  frame.style.height = "1px";
-  frame.style.border = "0";
-  frame.onload = () => {
-    setTimeout(() => {
-      frame.contentWindow.focus();
-      frame.contentWindow.print();
-      setTimeout(() => {
-        URL.revokeObjectURL(url);
-        frame.remove();
-      }, 1000);
-    }, 300);
-  };
-  document.body.appendChild(frame);
-  frame.src = url;
-}
-
-function buildStockTransferSlipPdf(transfer) {
-  const pageWidth = 141.73;
-  const margin = 1.5;
-  const lineGap = 2;
-  const textLines = [
-    ...wrapStockTransferPdfLine(transfer.productName, 30).slice(0, 4).map((text) => ({ text, size: 11 })),
-    { text: `Qty: ${formatNumber(transfer.quantity)} ${transfer.unit}`, size: 8 },
-    { text: `Life: ${transfer.shelfLife || "-"}`, size: 8 },
-  ];
-  const pageHeight = 141.73;
-  let y = pageHeight - margin - textLines[0].size;
-  const lines = textLines.map((line) => {
-    const positionedLine = { ...line, text: sanitizeStockTransferPdfText(line.text), x: margin, y };
-    y -= line.size + lineGap;
-    return positionedLine;
-  });
-
-  return createStockTransferPdfBytes(lines, pageWidth, pageHeight);
-}
-
-function createStockTransferPdfBytes(lines, pageWidth, pageHeight) {
-  const stream = lines
-    .map((line) => `BT /F1 ${line.size} Tf ${line.x} ${line.y} Td (${escapeStockTransferPdfString(line.text)}) Tj ET`)
-    .join("\n");
-  const objects = [
-    "",
-    "<< /Type /Catalog /Pages 2 0 R /PageLayout /SinglePage /ViewerPreferences << /PrintScaling /None >> >>",
-    "<< /Type /Pages /Kids [5 0 R] /Count 1 >>",
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>",
-    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
-    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWidth} ${pageHeight}] /Rotate 0 /Resources << /Font << /F1 3 0 R >> >> /Contents 4 0 R >>`,
-  ];
-  let pdf = "%PDF-1.4\n";
-  const offsets = [0];
-  for (let index = 1; index < objects.length; index += 1) {
-    offsets[index] = pdf.length;
-    pdf += `${index} 0 obj\n${objects[index]}\nendobj\n`;
-  }
-  const xrefOffset = pdf.length;
-  pdf += `xref\n0 ${objects.length}\n0000000000 65535 f \n`;
-  for (let index = 1; index < objects.length; index += 1) {
-    pdf += `${String(offsets[index]).padStart(10, "0")} 00000 n \n`;
-  }
-  pdf += `trailer\n<< /Size ${objects.length} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
-  return new Uint8Array([...pdf].map((char) => char.charCodeAt(0)));
-}
-
-function wrapStockTransferPdfLine(value, maxLength) {
-  const words = sanitizeStockTransferPdfText(value).split(/\s+/).filter(Boolean);
-  const lines = [];
-  let current = "";
-  words.forEach((word) => {
-    const next = current ? `${current} ${word}` : word;
-    if (next.length > maxLength) {
-      if (current) {
-        lines.push(current);
-      }
-      current = word;
-    } else {
-      current = next;
-    }
-  });
-  if (current) {
-    lines.push(current);
-  }
-  return lines.length ? lines : ["-"];
-}
-
-function sanitizeStockTransferPdfText(value) {
-  return String(value || "-").replace(/[^\x20-\x7E]/g, "?");
-}
-
-function escapeStockTransferPdfString(value) {
-  return sanitizeStockTransferPdfText(value).replaceAll("\\", "\\\\").replaceAll("(", "\\(").replaceAll(")", "\\)");
-}
-function resolveStockTransferProduct(query) {
+function resolveStockTransferProduct(query, products) {
   if (!query) {
     return null;
   }
 
   const normalizedQuery = query.toLowerCase();
-  const exactMatch = state.products.find((item) => item.name.trim().toLowerCase() === normalizedQuery);
+  const exactMatch = products.find((item) => item.name.trim().toLowerCase() === normalizedQuery);
   if (exactMatch) {
     return exactMatch;
   }
 
-  const partialMatches = state.products.filter((item) => item.name.toLowerCase().includes(normalizedQuery));
+  const partialMatches = products.filter((item) => item.name.toLowerCase().includes(normalizedQuery));
   if (partialMatches.length === 1) {
     return partialMatches[0];
   }
@@ -1128,7 +1447,7 @@ function renderStockTransferHistory() {
 
   const selectedDate = elements.stockTransferDateFilter.value;
   const filteredEntries = selectedDate
-    ? state.transferHistory.filter((entry) => matchesDate(entry.createdAt, selectedDate))
+    ? state.transferHistory.filter((entry) => getOwnerBillDate(entry.createdAt) === selectedDate)
     : state.transferHistory;
 
   if (!filteredEntries.length) {
@@ -1136,8 +1455,11 @@ function renderStockTransferHistory() {
     return;
   }
 
-  elements.stockTransferHistory.innerHTML = filteredEntries
-    .slice(0, 30)
+  const pendingIds = new Set(state.pendingTransfers.map(({ id }) => id));
+  const visibleEntries = state.role === "Owner"
+    ? [...filteredEntries.filter(({ id }) => pendingIds.has(id)), ...filteredEntries.filter(({ id }) => !pendingIds.has(id)).slice(0, 30)]
+    : filteredEntries.slice(0, 30);
+  elements.stockTransferHistory.innerHTML = visibleEntries
     .map(
       (entry) => `
         <article class="order-card transfer-card">
@@ -1146,7 +1468,7 @@ function renderStockTransferHistory() {
             <strong>${formatNumber(entry.quantity)} ${escapeHtml(entry.unit)}</strong>
           </div>
           <div class="order-row muted">
-            <span>${entry.transferType === "out" ? "Item Out" : "Item In"}</span>
+            <span>${entry.transferType === "out" ? "Item Out" : "Item In"}${entry.destinationOutletName ? ` | To: ${escapeHtml(entry.destinationOutletName)}` : ""}</span>
             <span>${new Date(entry.createdAt).toLocaleString("en-IN")}</span>
           </div>
           <div class="order-row muted">
@@ -1155,8 +1477,12 @@ function renderStockTransferHistory() {
           </div>
           <div class="order-row muted">
             <span>Amount: ${formatCurrency(entry.amount ?? ((entry.rate || 0) * (entry.quantity || 0)))}</span>
-            <span>Shelf life: ${escapeHtml(entry.shelfLife || "-")}</span>
           </div>
+          ${state.role === "Owner" && pendingIds.has(entry.id) ? `
+          <div class="receipt-actions">
+            <button class="ghost-button" type="button" data-transfer-action="edit" data-transfer-id="${escapeHtml(entry.id)}">Edit</button>
+            <button class="ghost-button danger-button" type="button" data-transfer-action="delete" data-transfer-id="${escapeHtml(entry.id)}">Delete</button>
+          </div>` : ""}
         </article>
       `
     )
@@ -1246,12 +1572,15 @@ function addToCart(productId, quantity, price) {
   }
 
   closeAddItemDialog();
+  persistCurrentBill();
   renderCart();
   renderSummary();
 }
 
 function renderCart() {
-  persistState(STORAGE_KEYS.cart, state.cart);
+  elements.holdBill.disabled = !state.cart.length || state.billDraftBusy || state.salePending;
+  elements.billWaitlistCount.textContent = `(${state.heldBills.length})`;
+  elements.compactBillCount.textContent = `(${state.cart.length})`;
 
   if (!state.cart.length) {
     elements.cartItems.className = "cart-items empty-state";
@@ -1313,54 +1642,201 @@ function updateCartQuantity(productId, delta) {
   const unitPrice = cartItem.price;
   cartItem.quantity = nextQty;
   cartItem.amount = Number((unitPrice * nextQty).toFixed(2));
+  persistCurrentBill();
   renderCart();
   renderSummary();
 }
 
 function removeFromCart(productId) {
   state.cart = state.cart.filter((item) => item.id !== productId);
+  if (!state.cart.length) state.orderService = null;
+  persistCurrentBill();
   renderCart();
   renderSummary();
 }
 
 function clearCart() {
-  state.cart = [];
+  restoreCurrentBill();
+  persistCurrentBill();
+  syncFormFields();
   renderCart();
   renderSummary();
 }
 
-function renderSummary() {
-  const subtotal = state.cart.reduce((sum, item) => sum + (item.amount ?? item.price * item.quantity), 0);
-  const discount = Number(elements.discount.value) || 0;
-  const taxableAmount = Math.max(subtotal - discount, 0);
-  const total = taxableAmount;
-  const gst = getIncludedGstBreakdown(total);
-  const splitPayments = getSplitPayments();
-  const splitTotal = Object.values(splitPayments).reduce((sum, amount) => sum + amount, 0);
-  const splitRemaining = Number((total - splitTotal).toFixed(2));
-  const isSplitBill = elements.paymentMethod.value === "Split Bill";
+function counterBillKey() {
+  return state.operatorId && `sweet-shop-pos:counter-bills:${JSON.stringify([state.operatorId, state.activeOutletId])}`;
+}
 
-  state.splitPayments = {
-    Cash: String(splitPayments.Cash),
-    Card: String(splitPayments.Card),
-    UPI: String(splitPayments.UPI),
-    Credit: String(splitPayments.Credit),
-  };
+function currentBill() {
+  return structuredClone({
+    items: state.cart, customerName: state.customerName, discount: state.discount,
+    taxRate: state.taxRate, orderService: state.orderService,
+  });
+}
 
-  elements.splitPaymentSection.hidden = !isSplitBill;
-  if (isSplitBill) {
-    elements.splitPaymentSummary.innerHTML = `
-      <div class="summary-row">
-        <span>Paid So Far</span>
-        <strong>${formatCurrency(splitTotal)}</strong>
-      </div>
-      <div class="summary-row ${splitRemaining === 0 ? "text-success" : "text-danger"}">
-        <span>Remaining</span>
-        <strong>${formatCurrency(splitRemaining)}</strong>
-      </div>
-    `;
+function restoreCurrentBill(bill) {
+  state.cart = bill?.items || [];
+  state.customerName = bill?.customerName || "";
+  state.discount = bill?.discount ?? "0";
+  state.taxRate = bill?.taxRate ?? "0";
+  state.orderService = bill?.orderService || null;
+}
+
+function persistCurrentBill() {
+  const key = counterBillKey();
+  if (!key) return;
+  window.PosDb.save(key, { current: currentBill(), held: state.heldBills }).catch(() => {
+    setBillDraftStatus("Could not keep this bill draft on this device.", true);
+  });
+}
+
+function setBillDraftStatus(message, error = false) {
+  elements.billDraftStatus.textContent = message;
+  elements.billDraftStatus.classList.toggle("text-danger", error);
+}
+
+function setWaitlistStatus(message, error = false) {
+  elements.billWaitlistStatus.textContent = message;
+  elements.billWaitlistStatus.classList.toggle("text-danger", error);
+}
+
+function makeHeldBill(bill) {
+  return { ...bill, id: crypto.randomUUID(), heldAt: new Date().toISOString() };
+}
+
+function heldBillLabel(bill) {
+  return bill.customerName.trim() || `Walk-in #${bill.id.slice(0, 5).toUpperCase()}`;
+}
+
+function renderBillWaitlist() {
+  if (!state.heldBills.length) {
+    elements.billWaitlist.innerHTML = '<div class="empty-state">No bills on hold.</div>';
+    return;
   }
+  elements.billWaitlist.innerHTML = state.heldBills.map((bill) => `
+    <article class="order-card">
+      <div class="order-row">
+        <strong>${escapeHtml(heldBillLabel(bill))}</strong>
+        <strong>${formatCurrency(Math.max(sumBillItems(bill.items) - Number(bill.discount || 0), 0))}</strong>
+      </div>
+      <div class="order-row muted">
+        <span>${new Date(bill.heldAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</span>
+        ${bill.orderService?.tagNumber ? `<span>Tag ${escapeHtml(bill.orderService.tagNumber)}</span>` : ""}
+      </div>
+      <div class="order-row muted">${escapeHtml(bill.items.map((item) =>
+        `${item.name} (${formatNumber(item.quantity)} ${item.unit})`).join(", "))}</div>
+      <div class="receipt-actions">
+        <button class="ghost-button danger-button" type="button" data-action="discard" data-held-bill="${bill.id}">Remove</button>
+        <button class="button accent" type="button" data-action="resume" data-held-bill="${bill.id}">
+          ${state.cart.length ? "Hold &amp; Resume" : "Resume"}
+        </button>
+      </div>
+    </article>
+  `).join("");
+}
 
+async function updateCounterBills(current, held) {
+  const key = counterBillKey();
+  if (!key || state.billDraftBusy || state.salePending) return false;
+  state.billDraftBusy = true;
+  elements.appLayout.inert = elements.billWaitlist.inert = elements.paymentForm.inert = true;
+  elements.closeBillWaitlist.disabled = true;
+  try {
+    // Commit the active bill and waitlist together so a hold or swap cannot leave two copies.
+    await window.PosDb.save(key, { current, held });
+    restoreCurrentBill(current);
+    state.heldBills = held;
+    syncFormFields();
+    renderSummary();
+    return true;
+  } catch {
+    const message = "Could not update the waitlist. Your bill was not changed.";
+    if (elements.billWaitlistDialog.open) setWaitlistStatus(message, true);
+    else if (elements.paymentDialog.open) elements.billPaymentHoldStatus.textContent = message;
+    else setBillDraftStatus(message, true);
+    return false;
+  } finally {
+    state.billDraftBusy = false;
+    elements.appLayout.inert = elements.billWaitlist.inert = elements.paymentForm.inert = false;
+    elements.closeBillWaitlist.disabled = false;
+    renderCart();
+    if (elements.billWaitlistDialog.open) renderBillWaitlist();
+  }
+}
+
+async function holdCurrentBill() {
+  if (!state.cart.length || state.billDraftBusy || state.salePending) return;
+  const bill = makeHeldBill(currentBill());
+  if (!await updateCounterBills(null, [bill, ...state.heldBills])) return;
+  if (elements.paymentDialog.open) elements.paymentDialog.close();
+  setBillDraftStatus(`${heldBillLabel(bill)} is on hold.`);
+  elements.openBillWaitlist.focus();
+}
+
+async function resumeHeldBill(id) {
+  const bill = state.heldBills.find((entry) => entry.id === id);
+  if (!bill) return;
+  const previous = state.cart.length ? makeHeldBill(currentBill()) : null;
+  const held = state.heldBills.filter((entry) => entry.id !== id);
+  if (previous) held.unshift(previous);
+  if (!await updateCounterBills(bill, held)) return;
+  elements.billWaitlistDialog.close();
+  setBillDraftStatus(previous ? `${heldBillLabel(previous)} held. ${heldBillLabel(bill)} resumed.` : `${heldBillLabel(bill)} resumed.`);
+  elements.checkoutButton.focus();
+}
+
+async function discardHeldBill(id) {
+  const bill = state.heldBills.find((entry) => entry.id === id);
+  if (!bill || state.billDraftBusy || !window.confirm(`Remove the held bill for ${heldBillLabel(bill)}?`)) return;
+  if (!await updateCounterBills(currentBill(), state.heldBills.filter((entry) => entry.id !== id))) return;
+  setWaitlistStatus("Held bill removed.");
+  elements.closeBillWaitlist.focus();
+}
+
+function sumBillItems(items) {
+  return items.reduce((sum, item) => sum + (item.amount ?? item.price * item.quantity), 0);
+}
+
+function getSaleTotals() {
+  const subtotal = sumBillItems(state.cart);
+  const discount = Number(elements.discount.value) || 0;
+  const total = Math.max(subtotal - discount, 0);
+  const gst = getIncludedGstBreakdown(total);
+  return { subtotal, discount, total, gst };
+}
+
+function getSelectedPaymentMethod() {
+  return elements.paymentModes.querySelector("input:checked")?.value || "";
+}
+
+function renderPayment() {
+  const method = getSelectedPaymentMethod();
+  const isSplitBill = method === "Split Bill";
+  const { total } = getSaleTotals();
+  elements.paymentTotal.textContent = formatCurrency(total);
+  elements.confirmPayment.disabled = !method || state.salePending;
+  elements.splitPaymentSection.hidden = !isSplitBill;
+  elements.splitPaymentSection.querySelectorAll("input").forEach((input) => {
+    input.disabled = !isSplitBill;
+  });
+  if (!isSplitBill) return;
+
+  const splitTotal = Object.values(getSplitPayments()).reduce((sum, amount) => sum + amount, 0);
+  const splitRemaining = Number((total - splitTotal).toFixed(2));
+  elements.splitPaymentSummary.innerHTML = `
+    <div class="summary-row">
+      <span>Paid So Far</span>
+      <strong>${formatCurrency(splitTotal)}</strong>
+    </div>
+    <div class="summary-row ${splitRemaining === 0 ? "text-success" : "text-danger"}">
+      <span>Remaining</span>
+      <strong>${formatCurrency(splitRemaining)}</strong>
+    </div>
+  `;
+}
+
+function renderSummary() {
+  const { subtotal, discount, total, gst } = getSaleTotals();
   elements.summary.innerHTML = `
     <div class="summary-row">
       <span>Subtotal</span>
@@ -1546,19 +2022,26 @@ function renderOwner() {
   renderOwnerEmployees();
   renderOwnerReports(filteredOrders);
 
-  if (!elements.ownerOrders) {
-    applyOwnerSectionVisibility();
+  if (state.ownerActiveSection === "dailyBills") renderOwnerBills();
+  applyOwnerSectionVisibility();
+}
+
+function renderOwnerBills() {
+  if (state.role !== "Owner") return;
+
+  const date = state.ownerBillDate || getOwnerBillDate();
+  const orders = state.orders
+    .filter((order) => order.createdAt && getOwnerBillDate(order.createdAt) === date)
+    .sort((left, right) => new Date(right.createdAt) - new Date(left.createdAt));
+  elements.ownerBillDate.value = date;
+  elements.ownerBillCount.textContent = `${orders.length} ${orders.length === 1 ? "bill" : "bills"}`;
+
+  if (!orders.length) {
+    elements.ownerOrders.innerHTML = '<div class="empty-state">No bills for the selected date.</div>';
     return;
   }
 
-  if (!filteredOrders.length) {
-    elements.ownerOrders.innerHTML = `<div class="empty-state">No orders found for the selected date.</div>`;
-    applyOwnerSectionVisibility();
-    return;
-  }
-
-  elements.ownerOrders.innerHTML = filteredOrders
-    .slice(0, 12)
+  elements.ownerOrders.innerHTML = orders
     .map(
       (order) => `
         <article class="order-card">
@@ -1571,12 +2054,13 @@ function renderOwner() {
             <span>${escapeHtml(order.paymentMethod)}</span>
           </div>
           <div class="order-row muted">
-            <span>${new Date(order.createdAt).toLocaleString("en-IN")}</span>
+            <span>${new Date(order.createdAt).toLocaleString("en-IN", { timeZone: OWNER_BILL_TIME_ZONE })}</span>
             <span>${order.items.length} items</span>
           </div>
+          <div class="order-row muted">Billed by ${escapeHtml(order.createdBy || "Not recorded")}</div>
           <div class="order-row">
             <button type="button" class="ghost-button" data-owner-edit-order="${escapeHtml(order.invoiceId)}">Edit Bill</button>
-            <button type="button" class="ghost-button" data-owner-reprint-order="${escapeHtml(order.invoiceId)}">Reprint</button>
+            <button type="button" class="ghost-button" data-view-order="${escapeHtml(order.invoiceId)}">View Bill</button>
           </div>
         </article>
       `
@@ -1586,15 +2070,18 @@ function renderOwner() {
   elements.ownerOrders.querySelectorAll("[data-owner-edit-order]").forEach((button) => {
     button.addEventListener("click", () => openOwnerEditOrderDialog(button.dataset.ownerEditOrder));
   });
-  elements.ownerOrders.querySelectorAll("[data-owner-reprint-order]").forEach((button) => {
-    button.addEventListener("click", () => reprintOrder(button.dataset.ownerReprintOrder));
+  elements.ownerOrders.querySelectorAll("[data-view-order]").forEach((button) => {
+    button.addEventListener("click", () => viewOrderBill(button.dataset.viewOrder));
   });
-
-  applyOwnerSectionVisibility();
 }
 
 function showOwnerSection(sectionName) {
   state.ownerActiveSection = sectionName || "snapshot";
+  const fromCompactMenu = elements.ownerLayout.dataset.compactView === "menu" &&
+    elements.ownerLayout.querySelector("[data-compact-target=menu]").offsetWidth > 0;
+  showCompactPane(elements.ownerLayout, "overview");
+  if (fromCompactMenu) elements.ownerLayout.querySelector("[data-compact-target=overview]").focus();
+  if (state.ownerActiveSection === "dailyBills") renderOwnerBills();
   applyOwnerSectionVisibility();
 }
 
@@ -1668,9 +2155,13 @@ function renderOwnerEmployees() {
             <strong>${escapeHtml(employee.access_scope || employee.role)}</strong>
           </div>
           <div class="order-row muted">
-            <span>Login ID</span>
-            <span>${escapeHtml(employee.username)}</span>
+            <span>Login Name</span>
+            <span>${escapeHtml(employee.display_name || employee.username)}</span>
           </div>
+          ${["Cashier", "Both"].includes(employee.access_scope) ? `<div class="order-row muted">
+            <span>POS Outlet</span>
+            <span>${escapeHtml(state.outlets.find(({ id }) => id === employee.outlet_id)?.name || "Not assigned")}</span>
+          </div>` : ""}
           <div class="order-row muted">
             <span>Updated</span>
             <span>${new Date(employee.updated_at).toLocaleString("en-IN")}</span>
@@ -1713,6 +2204,17 @@ function resetOwnerEmployeeForm() {
   elements.ownerEmployeeSubmit.textContent = "Add Employee";
   elements.ownerEmployeeCancelEdit.hidden = true;
   elements.ownerEmployeePassword.required = true;
+  syncOwnerEmployeeOutlet("");
+}
+
+function syncOwnerEmployeeOutlet(outletId = elements.ownerEmployeeOutlet.value) {
+  const visible = ["Cashier", "Both"].includes(elements.ownerEmployeeAccess.value);
+  const select = elements.ownerEmployeeOutlet;
+  elements.ownerEmployeeOutletField.hidden = !visible;
+  select.disabled = !visible;
+  select.required = visible;
+  select.replaceChildren(new Option("Select outlet", ""), ...state.outlets.map(({ id, name }) => new Option(name, id)));
+  select.value = state.outlets.some(({ id }) => id === outletId) ? outletId : "";
 }
 
 function openOwnerEmployeeEdit(username) {
@@ -1725,6 +2227,7 @@ function openOwnerEmployeeEdit(username) {
   elements.ownerEmployeeUsername.value = employee.username;
   elements.ownerEmployeeName.value = employee.display_name || "";
   elements.ownerEmployeeAccess.value = employee.access_scope || "Cashier";
+  syncOwnerEmployeeOutlet(employee.outlet_id || "");
   elements.ownerEmployeePassword.value = "";
   elements.ownerEmployeePassword.required = false;
   elements.ownerEmployeeSubmit.textContent = "Save Changes";
@@ -1768,6 +2271,7 @@ async function handleOwnerEmployeeSubmit(event) {
 
   const name = elements.ownerEmployeeName.value.trim();
   const access = elements.ownerEmployeeAccess.value;
+  const outletId = elements.ownerEmployeeOutlet.disabled ? null : elements.ownerEmployeeOutlet.value;
   const password = elements.ownerEmployeePassword.value;
   if (!name || (!state.editingEmployeeUsername && !password)) {
     return;
@@ -1775,14 +2279,14 @@ async function handleOwnerEmployeeSubmit(event) {
 
   try {
     if (state.editingEmployeeUsername) {
-      await window.PosDb.updateOwnerEmployee(state.editingEmployeeUsername, { name, access, password });
+      await window.PosDb.updateOwnerEmployee(state.editingEmployeeUsername, { name, access, password, outletId });
     } else {
-      await window.PosDb.createOwnerEmployee({ name, access, password });
+      await window.PosDb.createOwnerEmployee({ name, access, password, outletId });
     }
     resetOwnerEmployeeForm();
     await fetchOwnerEmployees();
   } catch (error) {
-    window.alert(state.editingEmployeeUsername ? "Failed to update employee." : "Failed to add employee.");
+    window.alert(error.message || "Failed to save employee.");
   }
 }
 
@@ -1986,46 +2490,58 @@ function renderOrders() {
             <span>${order.items.length} items</span>
           </div>
           <div class="order-row">
-            <span></span>
-            <button type="button" class="ghost-button" data-reprint-order="${escapeHtml(order.invoiceId)}">Reprint</button>
+            <span>Billed by ${escapeHtml(order.createdBy || "Not recorded")}</span>
+            <button type="button" class="ghost-button" data-view-order="${escapeHtml(order.invoiceId)}">View Bill</button>
           </div>
         </article>
       `
     )
     .join("");
 
-  elements.orderHistory.querySelectorAll("[data-reprint-order]").forEach((button) => {
-    button.addEventListener("click", () => reprintOrder(button.dataset.reprintOrder));
+  elements.orderHistory.querySelectorAll("[data-view-order]").forEach((button) => {
+    button.addEventListener("click", () => viewOrderBill(button.dataset.viewOrder));
   });
 }
 
-async function completeSale() {
-  if (!state.cart.length) {
-    window.alert("Cart is empty.");
-    return;
-  }
+function openPaymentDialog() {
+  const { orderType, tagNumber, taggedProductIds } = state.orderService;
+  elements.paymentOrderService.textContent = orderType === "Dine In"
+    ? `Dine In | Tag No. ${tagNumber} (${taggedProductIds.length} selected)`
+    : "Takeaway";
+  elements.paymentForm.reset();
+  elements.billPaymentHoldStatus.textContent = "";
+  renderPayment();
+  elements.paymentDialog.showModal();
+}
 
-  const subtotal = state.cart.reduce((sum, item) => sum + (item.amount ?? item.price * item.quantity), 0);
-  const discount = Number(elements.discount.value) || 0;
-  const taxableAmount = Math.max(subtotal - discount, 0);
-  const total = taxableAmount;
-  const gst = getIncludedGstBreakdown(total);
-  const paymentMethod = elements.paymentMethod.value;
+async function completeSale(event) {
+  event.preventDefault();
+  if (state.salePending || state.billDraftBusy || !state.cart.length || !state.orderService) return;
+  const { subtotal, discount, total, gst } = getSaleTotals();
+  const paymentMethod = getSelectedPaymentMethod();
+  if (!paymentMethod) return;
   const splitPayments = getSplitPayments();
   const splitTotal = Object.values(splitPayments).reduce((sum, amount) => sum + amount, 0);
 
   if (paymentMethod === "Split Bill") {
-    if (Math.abs(splitTotal - total) > 0.01) {
+    if (Math.round(splitTotal * 100) !== Math.round(total * 100)) {
       window.alert("Split payment total must match the full bill amount.");
       return;
     }
   }
 
+  const { orderType, tagNumber, taggedProductIds } = state.orderService;
+  const taggedIds = new Set(taggedProductIds);
   const order = {
     customerName: elements.customerName.value.trim(),
+    orderType,
+    tagNumber,
     paymentMethod,
     paymentBreakdown: paymentMethod === "Split Bill" ? splitPayments : null,
-    items: state.cart.map(enrichOrderItemForToken),
+    items: state.cart.map((item) => ({
+      ...enrichOrderItemForToken(item),
+      tagNumber: taggedIds.has(String(item.id)) ? tagNumber : "",
+    })),
     subtotal,
     discount,
     taxRate: GST_RATE,
@@ -2036,32 +2552,36 @@ async function completeSale() {
     total,
   };
 
+  state.salePending = true;
+  elements.confirmPayment.disabled = true;
+  elements.cancelPayment.disabled = true;
+  elements.holdPaymentBill.disabled = true;
+  elements.paymentModes.disabled = true;
+  elements.splitPaymentSection.inert = true;
   try {
-    const response = await window.PosDb.completeOrder(order);
+    const response = await window.PosDb.completeOrder(order, state.activeOutletId);
     const completedOrder = response.order;
     state.products = (response.products || []).map((product) => ({
       ...product,
       minStock: Number(product.minStock ?? 5),
     }));
     state.orders = response.orders || [];
-    persistState(STORAGE_KEYS.products, state.products);
-    persistState(STORAGE_KEYS.orders, state.orders);
 
-    showReceipt(completedOrder, "bill", { allowTokenPrint: true });
+    elements.paymentDialog.close();
     showConfirmation(completedOrder);
-    clearCart();
-    state.customerName = "";
-    state.discount = "0";
-    state.taxRate = String(GST_RATE);
-    state.paymentMethod = "Cash";
-    resetSplitPayments();
-    persistState(STORAGE_KEYS.customerName, state.customerName);
-    persistState(STORAGE_KEYS.discount, state.discount);
-    persistState(STORAGE_KEYS.taxRate, state.taxRate);
-    persistState(STORAGE_KEYS.paymentMethod, state.paymentMethod);
+    restoreCurrentBill({ taxRate: String(GST_RATE) });
+    setBillDraftStatus("");
+    persistCurrentBill();
     render();
   } catch (error) {
     window.alert(error.message || "Sale failed.");
+  } finally {
+    state.salePending = false;
+    elements.confirmPayment.disabled = false;
+    elements.cancelPayment.disabled = false;
+    elements.holdPaymentBill.disabled = false;
+    elements.paymentModes.disabled = false;
+    elements.splitPaymentSection.inert = false;
   }
 }
 
@@ -2099,9 +2619,8 @@ function getOrderGstBreakdown(order) {
 
 function showReceipt(order, mode = "bill", options = {}) {
   state.activeReceiptOrder = order;
-  state.activeReceiptMode = mode;
   state.allowTokenPrint = options.allowTokenPrint ?? state.allowTokenPrint ?? true;
-  elements.printToken.hidden = !state.allowTokenPrint;
+  updatePrintButtons();
   elements.receiptContent.classList.toggle("token-print", mode === "token");
   elements.receiptContent.innerHTML =
     mode === "token" ? renderTokenMarkup(order, options.tokenDepartmentGroups) : renderBillMarkup(order);
@@ -2145,6 +2664,11 @@ function renderBillMarkup(order) {
           <span>Customer</span>
           <strong>${escapeHtml(order.customerName || "Walk-in customer")}</strong>
         </div>
+        <div class="receipt-meta-row receipt-operator">
+          <span>Billed by</span>
+          <strong>${escapeHtml(order.createdBy || "Not recorded")}</strong>
+        </div>
+        ${renderOrderServiceRows(order, "receipt-meta-row")}
         <div class="receipt-meta-row">
           <span>Payment</span>
           <strong>${escapeHtml(order.paymentMethod)}</strong>
@@ -2177,8 +2701,19 @@ function renderBillMarkup(order) {
   `;
 }
 
+function renderOrderServiceRows(order, rowClass) {
+  if (!order.orderType) return "";
+  return `
+    <div class="${rowClass}"><span>Order Type</span><strong>${escapeHtml(order.orderType)}</strong></div>
+    ${order.orderType === "Dine In" && order.tagNumber
+      ? `<div class="${rowClass}"><span>Tag No.</span><strong>${escapeHtml(order.tagNumber)}</strong></div>`
+      : ""}
+  `;
+}
+
 function renderTokenMarkup(order, tokenDepartmentGroups = null) {
   const departmentGroups = tokenDepartmentGroups || getTokenDepartmentGroups(order);
+  const takeawayLabel = order.orderType === "Takeaway" ? '<strong class="token-order-service">Takeaway</strong>' : "";
   return `
     <div class="token-page-stack">
       ${departmentGroups
@@ -2189,7 +2724,8 @@ function renderTokenMarkup(order, tokenDepartmentGroups = null) {
                 <h3 class="token-shop-name">Ramesh sweets</h3>
                 <p class="receipt-kicker token-kicker">TOKEN DEPARTMENT</p>
                 <strong class="token-department">${escapeHtml(group.department)}</strong>
-              <p class="receipt-muted token-subtitle">
+                ${group.tagNumber ? `<strong class="token-order-tag">Tag No. ${escapeHtml(group.tagNumber)}</strong>` : takeawayLabel}
+                <p class="receipt-muted token-subtitle">
                   ${escapeHtml(order.invoiceId)} ${getTokenPageText(group, index, departmentGroups.length)}
                   <br />${new Date(order.createdAt).toLocaleString("en-IN")}
                 </p>
@@ -2223,23 +2759,29 @@ function renderTokenMarkup(order, tokenDepartmentGroups = null) {
 }
 
 function getTokenDepartmentGroups(order) {
-  const groups = new Map();
+  const departments = new Map();
   (order.items || []).forEach((item) => {
     const product = state.products.find((productItem) => productItem.id === item.id);
     const department = item.tokenDepartment || product?.tokenDepartment || item.category || product?.category || "Counter";
+    // Older dine-in orders stored a single tag for the entire order.
+    const tagNumber = order.orderType === "Dine In" ? item.tagNumber ?? order.tagNumber ?? "" : "";
     const enrichedItem = {
       ...item,
       hindiName: item.hindiName || product?.hindiName || getDefaultHindiName(item.name),
       category: item.category || product?.category || "",
       tokenDepartment: department,
     };
-    if (!groups.has(department)) {
-      groups.set(department, []);
+    if (!departments.has(department)) {
+      departments.set(department, new Map());
     }
-    groups.get(department).push(enrichedItem);
+    const tags = departments.get(department);
+    if (!tags.has(tagNumber)) {
+      tags.set(tagNumber, { department, tagNumber, items: [] });
+    }
+    tags.get(tagNumber).items.push(enrichedItem);
   });
 
-  return [...groups.entries()].map(([department, items]) => ({ department, items }));
+  return [...departments.values()].flatMap((tags) => [...tags.values()]);
 }
 
 function getTokenPageText(group, index, total) {
@@ -2260,78 +2802,87 @@ function getDefaultHindiName(name) {
   return hindiNames[String(name || "").trim().toLowerCase()] || "";
 }
 
+function getPrintKey(order, mode) {
+  return JSON.stringify([order.outletId || state.activeOutletId, order.invoiceId, mode]);
+}
+
+function updatePrintButtons() {
+  const order = state.activeReceiptOrder;
+  for (const [mode, label, buttons] of [
+    ["bill", "Bill", [elements.printReceipt, elements.confirmationPrint]],
+    ["token", "KOT", [elements.printToken, elements.confirmationPrintToken]],
+  ]) {
+    const used = order && state.usedPrints.has(getPrintKey(order, mode));
+    for (const button of buttons) {
+      button.hidden = mode === "token" && !state.allowTokenPrint;
+      button.disabled = state.printBusy || order?.printOnce !== true || used;
+      button.textContent = used ? `${label} Print Used` : order?.printOnce ? `Print ${label}` : "Print Unavailable";
+    }
+  }
+  elements.closeReceipt.disabled = state.printBusy;
+  elements.confirmationClose.disabled = state.printBusy;
+}
+
 function printActiveReceipt() {
-  window.print();
-}
-
-function printReceiptForMode(mode) {
-  if (!state.activeReceiptOrder) {
-    return;
-  }
-  if (mode === "token" && !state.allowTokenPrint) {
-    return;
-  }
-
-  if (mode === "token") {
-    printDepartmentTokensAsSeparateJobs(state.activeReceiptOrder);
-    return;
-  }
-
-  showReceipt(state.activeReceiptOrder, mode, { allowTokenPrint: state.allowTokenPrint });
-  printActiveReceipt();
-}
-
-function printDepartmentTokensAsSeparateJobs(order) {
-  const departmentGroups = getTokenDepartmentGroups(order);
-  if (departmentGroups.length <= 1) {
-    showReceipt(order, "token", { allowTokenPrint: state.allowTokenPrint });
-    printActiveReceipt();
-    return;
-  }
-
-  state.tokenPrintQueue = departmentGroups;
-  state.tokenPrintOrder = order;
-  state.tokenPrintIndex = 0;
-  printNextTokenDepartment();
-}
-
-function printNextTokenDepartment() {
-  const order = state.tokenPrintOrder;
-  const groups = state.tokenPrintQueue;
-  if (!order || !groups.length) {
-    return;
-  }
-
-  if (state.tokenPrintIndex >= groups.length) {
-    state.tokenPrintQueue = [];
-    state.tokenPrintOrder = null;
-    state.tokenPrintIndex = 0;
-    showReceipt(order, "token", { allowTokenPrint: state.allowTokenPrint });
-    return;
-  }
-
-  const groupIndex = state.tokenPrintIndex;
-  const group = {
-    ...groups[groupIndex],
-    pageNumber: groupIndex + 1,
-    totalPages: groups.length,
-  };
-  state.tokenPrintIndex += 1;
-  showReceipt(order, "token", {
-    allowTokenPrint: state.allowTokenPrint,
-    tokenDepartmentGroups: [group],
+  const dialog = elements.receiptDialog;
+  return new Promise((resolve, reject) => {
+    function afterPrint() {
+      delete dialog.dataset.printAuthorized;
+      resolve();
+    }
+    window.addEventListener("afterprint", afterPrint, { once: true });
+    dialog.dataset.printAuthorized = "";
+    try {
+      window.print();
+    } catch (error) {
+      window.removeEventListener("afterprint", afterPrint);
+      delete dialog.dataset.printAuthorized;
+      reject(error);
+    }
   });
-  setTimeout(printActiveReceipt, 150);
 }
 
-function handleAfterPrint() {
-  if (!state.tokenPrintQueue.length || !state.tokenPrintOrder) {
-    return;
+async function printReceiptForMode(mode) {
+  const order = state.activeReceiptOrder;
+  if (state.printBusy || order?.printOnce !== true || (mode === "token" && !state.allowTokenPrint)) return;
+  const key = getPrintKey(order, mode);
+  if (state.usedPrints.has(key)) return;
+
+  state.printBusy = true;
+  updatePrintButtons();
+  try {
+    const claimed = await window.PosDb.claimOrderPrint(order.invoiceId, mode, order.outletId || state.activeOutletId);
+    state.usedPrints.add(key);
+    if (!claimed) {
+      window.alert(mode === "bill" ? "This bill's print has already been used." : "This KOT's print has already been used.");
+      return;
+    }
+    elements.confirmationDialog.close();
+    if (mode === "bill") {
+      showReceipt(order, "bill");
+      await printActiveReceipt();
+    } else {
+      const groups = getTokenDepartmentGroups(order);
+      for (const [index, group] of groups.entries()) {
+        showReceipt(order, "token", {
+          tokenDepartmentGroups: [{ ...group, pageNumber: index + 1, totalPages: groups.length }],
+        });
+        if (groups.length > 1) {
+          await new Promise((resolve) => setTimeout(resolve, index === 0 ? 150 : 400));
+        }
+        await printActiveReceipt();
+      }
+      showReceipt(order, "token");
+    }
+  } catch (error) {
+    window.alert(error.message || "Could not print.");
+  } finally {
+    state.printBusy = false;
+    updatePrintButtons();
   }
-  setTimeout(printNextTokenDepartment, 250);
 }
 
-function reprintOrder(invoiceId) {
+function viewOrderBill(invoiceId) {
   const order = state.orders.find((item) => item.invoiceId === invoiceId);
   if (!order) {
     window.alert("Order not found.");
@@ -2342,7 +2893,6 @@ function reprintOrder(invoiceId) {
     elements.confirmationDialog.close();
   }
   showReceipt(order, "bill", { allowTokenPrint: false });
-  printActiveReceipt();
 }
 
 function openOwnerEditOrderDialog(invoiceId) {
@@ -2353,16 +2903,21 @@ function openOwnerEditOrderDialog(invoiceId) {
   }
 
   state.editingOrderInvoiceId = invoiceId;
+  state.editingOrderRevision = order.updatedAt || null;
   elements.ownerEditOrderInvoiceId.value = invoiceId;
   elements.ownerEditCustomerName.value = order.customerName || "";
   elements.ownerEditPaymentMethod.value = order.paymentMethod;
+  const splitOption = [...elements.ownerEditPaymentMethod.options].find(({ value }) => value === "Split Bill");
+  if (splitOption) splitOption.disabled = order.paymentMethod !== "Split Bill";
   elements.ownerEditDiscount.value = String(order.discount ?? 0);
   elements.ownerEditTaxRate.value = String(order.taxRate ?? 0);
+  elements.ownerEditTaxRate.readOnly = order.gstIncluded === true;
   renderOwnerEditOrderSummary();
   elements.ownerEditOrderDialog.showModal();
 }
 
 function closeOwnerEditOrderDialog() {
+  if (state.ownerBillBusy) return;
   state.editingOrderInvoiceId = null;
   elements.ownerEditOrderDialog.close();
 }
@@ -2377,8 +2932,8 @@ function renderOwnerEditOrderSummary() {
   const discount = Number(elements.ownerEditDiscount.value) || 0;
   const taxRate = Number(elements.ownerEditTaxRate.value) || 0;
   const taxableAmount = Math.max(order.subtotal - discount, 0);
-  const tax = taxableAmount * (taxRate / 100);
-  const total = taxableAmount + tax;
+  const tax = order.gstIncluded ? getIncludedGstBreakdown(taxableAmount).total : taxableAmount * (taxRate / 100);
+  const total = order.gstIncluded ? taxableAmount : taxableAmount + tax;
 
   elements.ownerEditOrderSummary.innerHTML = `
     <div class="summary-row">
@@ -2402,74 +2957,56 @@ function renderOwnerEditOrderSummary() {
 
 function handleOwnerOrderEditSubmit(event) {
   event.preventDefault();
-
-  if (state.role !== "Owner") {
-    window.alert("Owner access required.");
-    return;
-  }
-
-  const order = state.orders.find((item) => item.invoiceId === state.editingOrderInvoiceId);
-  if (!order) {
-    return;
-  }
-
-  const customerName = elements.ownerEditCustomerName.value.trim();
-  const paymentMethod = elements.ownerEditPaymentMethod.value;
-  const discount = Number(elements.ownerEditDiscount.value) || 0;
-  const taxRate = Number(elements.ownerEditTaxRate.value) || 0;
-  const taxableAmount = Math.max(order.subtotal - discount, 0);
-  const tax = taxableAmount * (taxRate / 100);
-  const total = taxableAmount + tax;
-  const paymentBreakdown =
-    paymentMethod === "Split Bill"
-      ? order.paymentBreakdown || { Cash: Number(total.toFixed(2)), Card: 0, UPI: 0, Credit: 0 }
-      : null;
-
-  state.orders = state.orders.map((item) =>
-    item.invoiceId === state.editingOrderInvoiceId
-      ? {
-          ...item,
-          customerName,
-          paymentMethod,
-          paymentBreakdown,
-          discount,
-          taxRate,
-          tax: Number(tax.toFixed(2)),
-          total: Number(total.toFixed(2)),
-        }
-      : item
-  );
-
-  persistState(STORAGE_KEYS.orders, state.orders);
-  closeOwnerEditOrderDialog();
-  render();
+  updateOwnerBill("PATCH", {
+    customerName: elements.ownerEditCustomerName.value.trim(),
+    paymentMethod: elements.ownerEditPaymentMethod.value,
+    discount: Number(elements.ownerEditDiscount.value) || 0,
+    taxRate: Number(elements.ownerEditTaxRate.value) || 0,
+  });
 }
 
 function deleteOwnerBill() {
-  if (state.role !== "Owner") {
-    window.alert("Owner access required.");
-    return;
-  }
-
   const invoiceId = state.editingOrderInvoiceId;
-  const order = state.orders.find((item) => item.invoiceId === invoiceId);
-  if (!order) {
-    window.alert("Order not found.");
-    return;
+  if (invoiceId && !state.ownerBillBusy &&
+      window.confirm(`Delete bill ${invoiceId}? Its items will return to stock and its sale will be removed from totals.`)) {
+    updateOwnerBill("DELETE");
   }
+}
 
-  const confirmed = window.confirm(`Delete bill ${invoiceId}? This cannot be undone.`);
-  if (!confirmed) {
-    return;
+async function updateOwnerBill(method, values) {
+  if (state.role !== "Owner" || state.ownerBillBusy || !state.editingOrderInvoiceId) return;
+  const outletId = state.activeOutletId;
+  state.ownerBillBusy = true;
+  elements.ownerEditOrderForm.inert = true;
+  let saved = false;
+  try {
+    const response = await fetch(`/api/owner/bills/${encodeURIComponent(state.editingOrderInvoiceId)}`, {
+      method, headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ outletId, updatedAt: state.editingOrderRevision, values }),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Could not update bill.");
+    if (state.activeOutletId === outletId) {
+      state.orders = result.orders;
+      state.products = result.products;
+    }
+    saved = true;
+  } catch (error) {
+    window.alert(error.message);
+  } finally {
+    state.ownerBillBusy = false;
+    elements.ownerEditOrderForm.inert = false;
   }
-
-  state.orders = state.orders.filter((item) => item.invoiceId !== invoiceId);
-  persistState(STORAGE_KEYS.orders, state.orders);
-  closeOwnerEditOrderDialog();
-  render();
+  if (saved) {
+    closeOwnerEditOrderDialog();
+    render();
+  }
 }
 
 function showConfirmation(order) {
+  state.activeReceiptOrder = order;
+  state.allowTokenPrint = true;
+  updatePrintButtons();
   elements.confirmationContent.innerHTML = `
     <p class="eyebrow">Sale Confirmed</p>
     <h3>Order Completed</h3>
@@ -2482,6 +3019,7 @@ function showConfirmation(order) {
         <span>Customer</span>
         <strong>${escapeHtml(order.customerName || "Walk-in customer")}</strong>
       </div>
+      ${renderOrderServiceRows(order, "summary-row")}
       <div class="summary-row">
         <span>Payment</span>
         <strong>${escapeHtml(order.paymentMethod)}</strong>
@@ -2496,7 +3034,7 @@ function showConfirmation(order) {
         <strong>${formatCurrency(order.total)}</strong>
       </div>
     </div>
-    <p class="muted">The bill has been saved. You can return to billing or print the receipt.</p>
+    <p class="muted">The bill and KOT each have one print attempt, even if printing is canceled.</p>
   `;
 
   if (elements.receiptDialog.open) {
@@ -2514,9 +3052,6 @@ function getSplitPayments() {
   };
 }
 
-function resetSplitPayments() {
-  state.splitPayments = { Cash: "0", Card: "0", UPI: "0", Credit: "0" };
-}
 
 function getPaymentBreakdownText(order) {
   if (!order.paymentBreakdown) {
@@ -2552,20 +3087,15 @@ function syncFormFields() {
   elements.customerName.value = state.customerName;
   elements.discount.value = state.discount;
   elements.taxRate.value = state.taxRate;
-  elements.paymentMethod.value = state.paymentMethod;
   if (elements.recentOrdersDateFilter) {
     elements.recentOrdersDateFilter.value = state.recentOrdersDateFilter;
   }
   elements.adminDateFilter.value = state.adminDateFilter;
   elements.ownerDateFilter.value = state.ownerDateFilter;
-  elements.splitCash.value = state.splitPayments.Cash;
-  elements.splitCard.value = state.splitPayments.Card;
-  elements.splitUpi.value = state.splitPayments.UPI;
-  elements.splitCredit.value = state.splitPayments.Credit;
 }
 
 function persistState(key, value) {
-  window.PosDb.save(key, value).catch((error) => {
+  window.PosDb.save(key, value, state.activeOutletId).catch((error) => {
     console.error(`Failed to save ${key}`, error);
   });
 }
@@ -2594,6 +3124,13 @@ function isToday(isoString) {
 
 function getCurrentDateValue() {
   return new Date().toISOString().slice(0, 10);
+}
+
+function getOwnerBillDate(value = new Date()) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime()) || value === null) return "";
+  const parts = Object.fromEntries(ownerBillDateFormat.formatToParts(date).map(({ type, value }) => [type, value]));
+  return `${parts.year}-${parts.month}-${parts.day}`;
 }
 
 function matchesDate(isoString, dateValue) {
