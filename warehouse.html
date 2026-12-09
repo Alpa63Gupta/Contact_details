@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Warehouse | Ramesh Sweets</title>
+    <link rel="stylesheet" href="styles.css" />
+    <script src="pos-depth.js"></script>
+    <link rel="stylesheet" href="pos-depth.css" media="screen" />
+  </head>
+  <body>
+    <main class="transfer-layout">
+      <div class="panel transfer-shell report-shell warehouse-shell">
+        <header class="section-header report-toolbar">
+          <div><p class="eyebrow">Warehouse</p><h1>Warehouse Stock</h1></div>
+          <div class="warehouse-header-actions">
+            <a class="ghost-button transfer-link" href="/warehouse-stock-checking.html">Stock Checking</a>
+            <button id="warehouseOpenStock" class="button accent" type="button" aria-haspopup="dialog"
+              aria-controls="warehouseStockDialog" disabled>Available Stock</button>
+            <button id="warehouseOpenLow" class="ghost-button" type="button" aria-haspopup="dialog"
+              aria-controls="warehouseStockDialog" disabled>Low Stock</button>
+            <button id="warehouseLogout" class="ghost-button" type="button">Logout</button>
+          </div>
+        </header>
+        <p id="warehouseStatus" class="muted" role="status"></p>
+        <form id="warehouseEntryForm" class="warehouse-form stack" hidden aria-labelledby="warehouseEntryTitle">
+          <div class="section-header">
+            <h2 id="warehouseEntryTitle">New Entry</h2>
+          </div>
+          <div class="warehouse-entry-fields">
+            <label>Category
+              <select id="warehouseCategory" required>
+                <option value="finished">Finished Items</option>
+                <option value="raw" selected>Raw Materials</option>
+                <option value="disposable">Disposables</option>
+              </select>
+            </label>
+            <label>Item
+              <input id="warehouseMaterial" list="warehouseMaterialNames" maxlength="120" autocomplete="off" required />
+              <datalist id="warehouseMaterialNames"></datalist>
+            </label>
+            <label>Unit
+              <select id="warehouseUnit" required>
+                <option value="kg">kg</option><option value="g">g</option>
+                <option value="litre">litre</option><option value="ml">ml</option>
+                <option value="bag">bag</option><option value="piece">piece</option><option value="box">box</option>
+              </select>
+            </label>
+            <label>Quantity
+              <input id="warehouseQuantity" type="number" min="0.001" max="1000000" step="0.001" inputmode="decimal" required />
+            </label>
+          </div>
+          <p id="warehouseAvailable" class="muted" aria-live="polite"></p>
+          <label>Note
+            <input id="warehouseNote" type="text" maxlength="300" />
+          </label>
+          <div class="receipt-actions expense-actions">
+            <button id="warehouseSave" class="button accent" type="submit" aria-haspopup="dialog"
+              aria-controls="warehouseMovementDialog">Save Entry</button>
+          </div>
+        </form>
+        <section class="report-section" aria-labelledby="warehouseHistoryTitle">
+          <div class="section-header"><h2 id="warehouseHistoryTitle" tabindex="-1">Recent Entries</h2></div>
+          <form id="warehouseHistoryFilters" class="warehouse-history-filters" hidden>
+            <label>Category
+              <select id="warehouseHistoryCategory"><option value="">All Categories</option></select>
+            </label>
+            <label>From <input id="warehouseHistoryFrom" type="date" /></label>
+            <label>To <input id="warehouseHistoryTo" type="date" /></label>
+            <div class="warehouse-filter-actions">
+              <button class="button accent" type="submit">Apply</button>
+              <button id="warehouseHistoryToday" class="ghost-button" type="button">Today Entries</button>
+              <button id="warehouseHistoryClear" class="ghost-button" type="button">Clear</button>
+            </div>
+          </form>
+          <div id="warehouseEntries" class="report-table-wrap" aria-live="polite"></div>
+          <nav id="warehouseHistoryPages" class="warehouse-pages" aria-label="Recent entries pages" hidden></nav>
+        </section>
+        <dialog id="warehouseMovementDialog" class="receipt-dialog item-dialog" aria-labelledby="warehouseMovementTitle"
+          aria-describedby="warehouseMovementSummary">
+          <div class="stack warehouse-stock-content">
+            <div class="section-header warehouse-stock-heading">
+              <h2 id="warehouseMovementTitle">Select IN or OUT</h2>
+            </div>
+            <p id="warehouseMovementSummary" class="muted warehouse-movement-summary"></p>
+            <div class="warehouse-movement-options">
+              <button class="button accent" type="button" data-direction="IN">IN</button>
+              <button class="ghost-button" type="button" data-direction="OUT">OUT</button>
+            </div>
+            <p id="warehouseMovementStatus" class="warehouse-feedback muted" role="status"></p>
+            <div class="receipt-actions">
+              <button id="warehouseMovementCancel" class="ghost-button" type="button" autofocus>Cancel</button>
+            </div>
+          </div>
+        </dialog>
+        <dialog id="warehouseStockDialog" class="receipt-dialog item-dialog" aria-labelledby="warehouseBalanceTitle">
+          <div class="warehouse-stock-content">
+            <form method="dialog" class="section-header warehouse-stock-heading">
+              <h2 id="warehouseBalanceTitle" tabindex="-1">Available Stock</h2>
+              <button class="ghost-button" type="submit" autofocus>Close</button>
+            </form>
+            <button id="warehouseStockBack" class="ghost-button warehouse-stock-back" type="button" hidden>Back</button>
+            <p id="warehouseStockStatus" class="muted warehouse-feedback" role="status"></p>
+            <div id="warehouseBalances"></div>
+            <section id="warehouseItemHistory" aria-labelledby="warehouseItemHistoryTitle" hidden>
+              <h3 id="warehouseItemHistoryTitle">Stock Movements</h3>
+              <div id="warehouseItemEntries" class="report-table-wrap" aria-live="polite"></div>
+              <nav id="warehouseItemPages" class="warehouse-pages" aria-label="Stock movement pages" hidden></nav>
+            </section>
+          </div>
+        </dialog>
+        <dialog id="warehouseEditDialog" class="receipt-dialog item-dialog" aria-labelledby="warehouseEditTitle">
+          <form id="warehouseEditForm" class="stack warehouse-stock-content">
+            <div class="section-header warehouse-stock-heading">
+              <h2 id="warehouseEditTitle">Edit Entry</h2>
+              <fieldset class="warehouse-direction">
+                <legend>Movement</legend>
+                <label><input type="radio" name="editDirection" value="IN" required /><span>IN</span></label>
+                <label><input type="radio" name="editDirection" value="OUT" /><span>OUT</span></label>
+              </fieldset>
+            </div>
+            <p id="warehouseEditDate" class="muted"></p>
+            <div class="warehouse-edit-fields">
+              <label>Category <select id="warehouseEditCategory" required></select></label>
+              <label>Item
+                <input id="warehouseEditMaterial" list="warehouseEditNames" maxlength="120" autocomplete="off" required />
+                <datalist id="warehouseEditNames"></datalist>
+              </label>
+              <label>Unit <select id="warehouseEditUnit" required></select></label>
+              <label>Quantity
+                <input id="warehouseEditQuantity" type="number" min="0.001" max="1000000" step="0.001" inputmode="decimal" required />
+              </label>
+            </div>
+            <label>Note <input id="warehouseEditNote" type="text" maxlength="300" /></label>
+            <p id="warehouseEditError" class="text-danger warehouse-feedback" role="alert"></p>
+            <div class="receipt-actions">
+              <button id="warehouseEditCancel" class="ghost-button" type="button">Cancel</button>
+              <button id="warehouseEditSave" class="button accent" type="submit">Save Changes</button>
+            </div>
+          </form>
+        </dialog>
+      </div>
+    </main>
+    <script src="db.js"></script>
+    <script src="warehouse-page.js"></script>
+  </body>
+</html>

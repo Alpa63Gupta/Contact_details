@@ -11,6 +11,8 @@
       rel="stylesheet"
     />
     <link rel="stylesheet" href="styles.css" />
+    <script src="pos-depth.js"></script>
+    <link rel="stylesheet" href="pos-depth.css" media="screen" />
   </head>
   <body>
     <div class="transfer-layout">
@@ -28,6 +30,10 @@
         </div>
         <p class="muted">Items listed here are at or below their minimum stock limit.</p>
         <div id="lowStockSummary" class="summary transfer-summary"></div>
+        <label class="low-stock-search">
+          Search by item name
+          <input id="lowStockSearch" type="search" placeholder="Enter item name" aria-controls="lowStockPageList" />
+        </label>
         <div id="lowStockPageList" class="history-list transfer-page-list"></div>
       </section>
     </div>

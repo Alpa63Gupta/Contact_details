@@ -1,6 +1,5 @@
 const STORAGE_KEYS = {
   expenses: "sweet-shop-pos:expenses",
-  session: "sweet-shop-pos:session",
 };
 
 const elements = {
@@ -17,6 +16,8 @@ const elements = {
 const state = {
   expenses: [],
   role: null,
+  user: null,
+  saving: false,
   selectedDate: "",
 };
 
@@ -24,8 +25,8 @@ initialize();
 
 async function initialize() {
   bindEvents();
-  await hydrateState();
   await hydrateSession();
+  await hydrateState();
   startLiveSync();
   render();
 }
@@ -46,17 +47,17 @@ function bindEvents() {
 async function hydrateState() {
   const stored = await window.PosDb.loadMany({
     [STORAGE_KEYS.expenses]: [],
-    [STORAGE_KEYS.session]: null,
   });
 
   state.expenses = stored[STORAGE_KEYS.expenses];
-  state.role = stored[STORAGE_KEYS.session];
 }
 
 async function hydrateSession() {
   try {
     const session = await window.PosDb.getSession();
-    state.role = session.user?.role || state.role;
+    state.user = session.user;
+    state.role = session.user?.role || null;
+    if (session.user?.outletId) window.PosDb.setActiveOutletId(session.user.outletId);
   } catch (error) {
     console.warn("Failed to hydrate expense session", error);
   }
@@ -69,8 +70,10 @@ function startLiveSync() {
   });
 }
 
-function handleExpenseSubmit(event) {
+async function handleExpenseSubmit(event) {
   event.preventDefault();
+  if (state.saving) return;
+  if (!state.user) return window.alert("Log in before saving an expense.");
 
   const title = elements.expenseTitle.value.trim();
   const amount = Number(elements.expenseAmount.value);
@@ -80,18 +83,28 @@ function handleExpenseSubmit(event) {
     return;
   }
 
-  state.expenses.unshift({
+  const entry = {
     id: crypto.randomUUID(),
     title,
     amount: Number(amount.toFixed(2)),
+    paymentMode: document.querySelector("#expensePaymentMode").value,
     notes,
     createdAt: new Date().toISOString(),
-    createdBy: state.role || "Cashier",
-  });
-
-  persistState(STORAGE_KEYS.expenses, state.expenses);
-  elements.expenseForm.reset();
-  render();
+    createdBy: state.user.displayName || state.user.username,
+    createdByUsername: state.user.username,
+  };
+  state.saving = true;
+  try {
+    const expenses = [entry, ...state.expenses];
+    await window.PosDb.save(STORAGE_KEYS.expenses, expenses);
+    state.expenses = expenses;
+    elements.expenseForm.reset();
+    render();
+  } catch (error) {
+    window.alert(error.message || "Could not save expense.");
+  } finally {
+    state.saving = false;
+  }
 }
 
 function render() {
@@ -140,8 +153,8 @@ function renderExpenses() {
             <span>${new Date(expense.createdAt).toLocaleString("en-IN")}</span>
           </div>
           <div class="order-row muted">
-            <span>Added by ${escapeHtml(expense.createdBy)}</span>
-            <button type="button" class="ghost-button" data-remove-expense="${expense.id}">Remove</button>
+            <span>Added by ${escapeHtml(expense.createdBy || "Not recorded")}</span>
+            <button type="button" class="ghost-button" data-remove-expense="${escapeHtml(expense.id)}">Remove</button>
           </div>
         </article>
       `
@@ -161,16 +174,19 @@ function getFilteredExpenses() {
   return state.expenses.filter((expense) => expense.createdAt.slice(0, 10) === state.selectedDate);
 }
 
-function removeExpense(expenseId) {
-  state.expenses = state.expenses.filter((expense) => expense.id !== expenseId);
-  persistState(STORAGE_KEYS.expenses, state.expenses);
-  render();
-}
-
-function persistState(key, value) {
-  window.PosDb.save(key, value).catch((error) => {
-    console.error(`Failed to save ${key}`, error);
-  });
+async function removeExpense(expenseId) {
+  if (state.saving || !state.user) return;
+  state.saving = true;
+  try {
+    const expenses = state.expenses.filter(({ id }) => String(id) !== expenseId);
+    await window.PosDb.save(STORAGE_KEYS.expenses, expenses);
+    state.expenses = expenses;
+    render();
+  } catch (error) {
+    window.alert(error.message || "Could not remove expense.");
+  } finally {
+    state.saving = false;
+  }
 }
 
 function formatCurrency(value) {

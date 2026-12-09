@@ -53,9 +53,34 @@ class LocalPool {
     return this.db;
   }
 
-  async save() {
+  async save(db = this.db, atomic = false) {
     await fs.mkdir(DATA_DIR, { recursive: true });
-    await fs.writeFile(DATA_FILE, JSON.stringify(this.db, null, 2));
+    if (!atomic) {
+      await fs.writeFile(DATA_FILE, JSON.stringify(db, null, 2));
+      return;
+    }
+    const temporaryFile = `${DATA_FILE}.${process.pid}.tmp`;
+    try {
+      await fs.writeFile(temporaryFile, JSON.stringify(db, null, 2));
+      await fs.rename(temporaryFile, DATA_FILE);
+    } catch (error) {
+      await fs.unlink(temporaryFile).catch(() => {});
+      throw error;
+    }
+  }
+
+  async saveStateBatch(entries) {
+    const work = this.writeChain.then(async () => {
+      const db = await this.load();
+      const next = { ...db, app_state: { ...db.app_state } };
+      for (const [key, value] of entries) {
+        next.app_state[key] = { key, value, updated_at: now() };
+      }
+      await this.save(next, true);
+      this.db = next;
+    });
+    this.writeChain = work.catch(() => {});
+    return work;
   }
 
   async mutate(fn) {
@@ -94,6 +119,9 @@ class LocalPool {
     if (lower.startsWith("insert into app_state")) {
       return this.mutate((db) => {
         const [key, value] = params;
+        if (lower.endsWith("on conflict (key) do nothing") && Object.hasOwn(db.app_state, key)) {
+          return { rows: [], rowCount: 0 };
+        }
         db.app_state[key] = {
           key,
           value: parseJson(value),
@@ -133,11 +161,12 @@ class LocalPool {
 
     if (lower.startsWith("insert into app_sessions")) {
       return this.mutate((db) => {
-        const [token, username, role] = params;
+        const [token, username, role, outlet_id] = params;
         db.app_sessions[token] = {
           token,
           username,
           role,
+          outlet_id,
           created_at: now(),
           expires_at: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
         };
@@ -164,6 +193,8 @@ class LocalPool {
                 token: session.token,
                 username: session.username,
                 role: session.role,
+                outlet_id: session.outlet_id,
+                assigned_outlet_id: user.outlet_id,
                 display_name: user.display_name,
                 access_scope: user.access_scope,
               },
@@ -183,7 +214,7 @@ class LocalPool {
 
     if (lower.startsWith("insert into app_users")) {
       return this.mutate((db) => {
-        const [username, display_name, role, access_scope, password_hash] = params;
+        const [username, display_name, role, access_scope, password_hash, outletId] = params;
         if (lower.includes("do nothing") && db.app_users[username]) {
           return { rows: [], rowCount: 0 };
         }
@@ -192,6 +223,7 @@ class LocalPool {
           display_name,
           role,
           access_scope,
+          outlet_id: outletId ?? db.app_users[username]?.outlet_id ?? null,
           password_hash,
           updated_at: now(),
         };
@@ -231,17 +263,17 @@ class LocalPool {
 
     if (lower.startsWith("update app_users")) {
       return this.mutate((db) => {
-        const hasPassword = params.length === 5;
-        const username = params[hasPassword ? 4 : 3];
+        const [name, access, role, outletId, username, passwordHash] = params;
         const user = db.app_users[username];
         if (!user) {
           return { rows: [], rowCount: 0 };
         }
-        user.display_name = params[0];
-        user.access_scope = params[1];
-        user.role = params[2];
-        if (hasPassword) {
-          user.password_hash = params[3];
+        user.display_name = name;
+        user.access_scope = access;
+        user.role = role;
+        user.outlet_id = outletId;
+        if (passwordHash) {
+          user.password_hash = passwordHash;
         }
         user.updated_at = now();
         return { rows: [], rowCount: 1 };

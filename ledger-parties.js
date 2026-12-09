@@ -4,11 +4,22 @@ const STORAGE_KEYS = {
   attendance: "sweet-shop-pos:employee-attendance",
 };
 
+const ATTENDANCE_MARKS = {
+  Present: { symbol: "&#10003;", style: "present" },
+  "Half Day": { symbol: "&#189;", style: "half-day" },
+  Absent: { symbol: "&#215;", style: "absent" },
+  "Paid Leave": { symbol: "L", style: "paid-leave" },
+};
+
 const elements = {
   eyebrow: document.querySelector("#ledgerProfileEyebrow"),
   title: document.querySelector("#ledgerProfileTitle"),
   pdf: document.querySelector("#ledgerProfilePdf"),
   summary: document.querySelector("#ledgerProfileSummary"),
+  searchField: document.querySelector("#ledgerProfileSearchField"),
+  searchLabel: document.querySelector("#ledgerProfileSearchLabel"),
+  search: document.querySelector("#ledgerProfileSearch"),
+  names: document.querySelector("#ledgerProfileNames"),
   list: document.querySelector("#ledgerProfileList"),
   pdfDialog: document.querySelector("#ledgerPdfDialog"),
   pdfForm: document.querySelector("#ledgerPdfForm"),
@@ -56,6 +67,9 @@ function bindEvents() {
     elements.pdfToDate.value = today;
   });
   elements.pdfCancel.addEventListener("click", () => elements.pdfDialog.close());
+  elements.pdfDialog.addEventListener("cancel", (event) => {
+    if (elements.pdfForm.inert) event.preventDefault();
+  });
 }
 
 function render() {
@@ -86,16 +100,33 @@ function renderPartyList(parties) {
     </article>
     <article class="stat-card">
       <span>Total Balance</span>
-      <strong>${formatCurrency(totalBalance)}</strong>
+      <strong>${formatLedgerBalance(totalBalance, formatCurrency)}</strong>
     </article>
   `;
 
-  if (!parties.length) {
-    elements.list.innerHTML = `<div class="empty-state">No ${partyType.toLowerCase()} profiles found.</div>`;
+  elements.searchLabel.textContent = `Search ${partyType.toLowerCase()}s by name`;
+  elements.names.innerHTML = parties
+    .map((party) => String(party.name ?? "").trim())
+    .filter(Boolean)
+    .sort((left, right) => left.localeCompare(right))
+    .map((name) => `<option value="${escapeHtml(name)}"></option>`)
+    .join("");
+  elements.searchField.hidden = false;
+  const updateResults = () => renderPartyCards(parties, normalizeName(elements.search.value));
+  elements.search.oninput = updateResults;
+  updateResults();
+}
+
+function renderPartyCards(parties, query) {
+  const matches = query ? parties.filter((party) => normalizeName(party.name).includes(query)) : parties;
+  if (!matches.length) {
+    elements.list.innerHTML = query
+      ? `<div class="empty-state">No ${partyType.toLowerCase()} names match your search.</div>`
+      : `<div class="empty-state">No ${partyType.toLowerCase()} profiles found.</div>`;
     return;
   }
 
-  elements.list.innerHTML = parties
+  elements.list.innerHTML = matches
     .map(
       (party) => `
         <article class="ledger-party-card">
@@ -104,7 +135,10 @@ function renderPartyList(parties) {
               <span class="product-tag">${escapeHtml(partyType)}</span>
               <h2>${escapeHtml(party.name)}</h2>
             </div>
-            <strong class="${party.balance >= 0 ? "text-success" : "text-danger"}">${formatCurrency(party.balance)}</strong>
+            <div class="ledger-party-metric">
+              ${partyType === "Employee" ? "<span>Total Balance</span>" : ""}
+              <strong class="${party.balance >= 0 ? "text-success" : "text-danger"}">${formatLedgerBalance(party.balance, formatCurrency)}</strong>
+            </div>
           </div>
           <div class="item-detail-grid">
             <div class="item-detail-field">
@@ -119,10 +153,10 @@ function renderPartyList(parties) {
               <span>Credit / Payable</span>
               <strong>${formatCurrency(party.credit)}</strong>
             </div>
-            <div class="item-detail-field">
+            ${partyType === "Vendor" ? `<div class="item-detail-field">
               <span>Balance</span>
-              <strong>${formatCurrency(party.balance)}</strong>
-            </div>
+              <strong>${formatLedgerBalance(party.balance, formatCurrency)}</strong>
+            </div>` : ""}
             ${renderEmployeeListStats(party)}
           </div>
           <div class="ledger-party-actions">
@@ -148,42 +182,23 @@ function renderPartyDetail(parties) {
     return;
   }
   state.currentParty = party;
-
-  elements.summary.innerHTML = `
-    <article class="stat-card">
-      <span>Entries</span>
-      <strong>${getPartyEntryCount(party)}</strong>
-    </article>
-    ${partyType === "Employee" ? `
-      <article class="stat-card">
-        <span>Daily Salary</span>
-        <strong>${formatCurrency(party.dailySalary)}</strong>
-      </article>
-      <article class="stat-card">
-        <span>Salary Payable</span>
-        <strong>${formatCurrency(party.salaryPayable)}</strong>
-      </article>
-      <article class="stat-card">
-        <span>Present / Half</span>
-        <strong>${formatNumber(party.presentCount)} / ${formatNumber(party.halfDayCount)}</strong>
-      </article>
-      <article class="stat-card">
-        <span>Absent / Paid Leave</span>
-        <strong>${formatNumber(party.absentCount)} / ${formatNumber(party.paidLeaveCount)}</strong>
-      </article>
-    ` : ""}
-    <article class="stat-card">
-      <span>Debit / Paid</span>
-      <strong>${formatCurrency(party.debit)}</strong>
-    </article>
-    <article class="stat-card">
-      <span>Credit / Payable</span>
-      <strong>${formatCurrency(party.credit)}</strong>
-    </article>
-    <article class="stat-card">
-      <span>Balance</span>
-      <strong>${formatCurrency(party.balance)}</strong>
-    </article>
+  const isEmployee = partyType === "Employee";
+  const ledgerTable = `
+    <div class="report-table-wrap">
+      <table class="report-table"${isEmployee ? ' aria-labelledby="profileLedgerMonth"' : ""}>
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Entry</th>
+            <th>Amount</th>
+            <th>Notes</th>
+            <th>Added By</th>
+            ${isEmployee ? "" : '<th scope="col">Balance</th>'}
+          </tr>
+        </thead>
+        <tbody id="profileLedgerRows"></tbody>
+      </table>
+    </div>
   `;
 
   elements.list.innerHTML = `
@@ -193,39 +208,270 @@ function renderPartyDetail(parties) {
           <span class="product-tag">${escapeHtml(partyType)}</span>
           <h2>${escapeHtml(party.name)}</h2>
         </div>
-        <strong class="${party.balance >= 0 ? "text-success" : "text-danger"}">${formatCurrency(party.balance)}</strong>
+        ${isEmployee ? `
+          <div class="ledger-party-metric" aria-live="polite" aria-atomic="true">
+            <span>Work Earnings This Month</span>
+            <strong id="profileWorkEarnings"></strong>
+            <span id="profileWorkedDays"></span>
+          </div>
+        ` : `<strong class="${party.balance >= 0 ? "text-success" : "text-danger"}">${formatLedgerBalance(party.balance, formatCurrency)}</strong>`}
       </div>
-      <div class="report-table-wrap">
-        <table class="report-table">
-          <thead>
-            <tr>
-              <th>Date</th>
-              <th>Entry</th>
-              <th>Amount</th>
-              <th>Notes</th>
-              <th>Added By</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${party.entries
-              .map(
-                (entry) => `
-                  <tr>
-                    <td>${formatDateTime(entry.createdAt)}</td>
-                    <td>${escapeHtml(entry.entryType)}</td>
-                    <td>${formatCurrency(entry.amount)}</td>
-                    <td>${escapeHtml(entry.notes || "-")}</td>
-                    <td>${escapeHtml(entry.createdBy || "Admin")}</td>
-                  </tr>
-                `
-              )
-              .join("")}
-          </tbody>
-        </table>
-      </div>
-      ${renderAttendanceTable(party)}
+      ${isEmployee ? `
+        <section class="attendance-calendar" aria-labelledby="attendanceCalendarTitle"></section>
+        <details class="employee-ledger-panel">
+          <summary class="ghost-button">Ledger Entries</summary>
+          <div class="employee-ledger-panel__body">
+            <h2 id="profileLedgerMonth" class="profile-ledger-month"></h2>
+            ${ledgerTable}
+            <div class="summary-row">
+              <strong>Total Ledger Amount</strong>
+              <strong id="profileLedgerAmount" aria-live="polite"></strong>
+            </div>
+          </div>
+        </details>
+      ` : `
+        ${renderProfileDateFilter("vendorLedgerDateFilter", "Filter vendor entries by date")}
+        ${ledgerTable}
+      `}
     </article>
   `;
+
+  const rows = elements.list.querySelector("#profileLedgerRows");
+  if (!isEmployee) {
+    renderProfileSummary(party);
+    const filters = elements.list.querySelector("#vendorLedgerDateFilter");
+    const renderRows = (dateRange = {}) => {
+      rows.innerHTML = renderProfileLedgerRows(party.entries, {
+        ...dateRange,
+        emptyMessage: "No ledger entries in this date range.",
+      });
+    };
+    bindProfileDateFilter(filters, renderRows);
+    renderRows();
+    return;
+  }
+
+  const calendar = elements.list.querySelector(".attendance-calendar");
+  const ledgerHeading = elements.list.querySelector("#profileLedgerMonth");
+  const ledgerAmount = elements.list.querySelector("#profileLedgerAmount");
+  const workEarnings = elements.list.querySelector("#profileWorkEarnings");
+  const workedDays = elements.list.querySelector("#profileWorkedDays");
+  const profile = getEmployeeProfileByName(party.name) || { name: party.name };
+  mountAttendanceCalendar(calendar, party.attendanceEntries, (monthKey, monthLabel, attendance) => {
+    const entries = party.entries.filter((entry) => getEntryDay(entry.createdAt).slice(0, 7) === monthKey);
+    const [monthlyParty] = getPartySummaries(entries, attendance, [profile]);
+    const days = monthlyParty.presentCount + monthlyParty.halfDayCount / 2;
+    const earnings = attendance
+      .filter((entry) => entry.status === "Present" || entry.status === "Half Day")
+      .reduce((total, entry) => total + Number(entry.salaryAmount || 0), 0);
+    renderProfileSummary(monthlyParty, party.balance);
+    workEarnings.textContent = formatCurrency(earnings);
+    workedDays.textContent = `${formatNumber(days)} ${days === 1 ? "day" : "days"} worked`;
+    ledgerHeading.textContent = `Ledger Entries: ${monthLabel}`;
+    rows.innerHTML = renderProfileLedgerRows(entries, { emptyMessage: "No ledger entries this month." });
+    ledgerAmount.textContent = formatCurrency(monthlyParty.debit + monthlyParty.credit);
+  });
+}
+
+function renderProfileSummary(party, totalBalance = party.balance) {
+  const stats = [["Ledger Entries", formatNumber(party.entries.length)]];
+  if (partyType === "Employee") {
+    stats.unshift(["Total Balance", formatLedgerBalance(totalBalance, formatCurrency)]);
+    stats.push(
+      ["Total Present", formatNumber(party.presentCount)],
+      ["Half Days", formatNumber(party.halfDayCount)],
+      ["Absent / Paid Leave", `${formatNumber(party.absentCount)} / ${formatNumber(party.paidLeaveCount)}`],
+      ["Profile Daily Salary", formatCurrency(party.dailySalary)],
+      ["Salary Payable This Month", formatCurrency(party.salaryPayable)]
+    );
+  }
+  stats.push(
+    ["Debit / Paid", formatCurrency(party.debit)],
+    ["Credit / Payable", formatCurrency(party.credit)],
+    [partyType === "Employee" ? "Net for Month" : "Balance", formatLedgerBalance(party.balance, formatCurrency)]
+  );
+  elements.summary.innerHTML = stats.map(([label, value]) => `
+    <article class="stat-card">
+      <span>${label}</span>
+      <strong>${value}</strong>
+    </article>
+  `).join("");
+}
+
+function renderProfileDateFilter(id, label) {
+  return `
+    <form id="${id}" class="profile-date-filter" aria-label="${label}">
+      <label>From Date <input type="date" name="fromDate" /></label>
+      <label>To Date <input type="date" name="toDate" /></label>
+      <button class="button" type="submit">Apply Filter</button>
+      <button class="ghost-button" type="reset">Clear</button>
+    </form>
+  `;
+}
+
+function bindProfileDateFilter(form, onChange) {
+  const from = form.elements.namedItem("fromDate");
+  const to = form.elements.namedItem("toDate");
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (from.value && to.value && from.value > to.value) {
+      [from.value, to.value] = [to.value, from.value];
+    }
+    onChange({ fromDate: from.value, toDate: to.value });
+  });
+  form.addEventListener("reset", () => onChange({}));
+}
+
+function isDayInProfileRange(day, { fromDate, toDate }) {
+  return Boolean(day) && (!fromDate || day >= fromDate) && (!toDate || day <= toDate);
+}
+
+function renderProfileLedgerRows(entries, { emptyMessage, ...dateRange } = {}) {
+  const showBalance = partyType === "Vendor";
+  const rows = [];
+  let balanceInPaise = 0;
+  // Calculate from the oldest entry while keeping the newest row at the top.
+  for (let index = entries.length - 1; index >= 0; index -= 1) {
+    const entry = entries[index];
+    if (showBalance) {
+      const amountInPaise = Math.round(Number(entry.amount || 0) * 100);
+      balanceInPaise += entry.entryType === "Debit" ? -amountInPaise : amountInPaise;
+    }
+    if ((dateRange.fromDate || dateRange.toDate) && !isDayInProfileRange(getEntryDay(entry.createdAt), dateRange)) {
+      continue;
+    }
+    rows.push(`
+      <tr>
+        <td>${formatDateTime(entry.createdAt)}</td>
+        <td>${escapeHtml(entry.entryType)}</td>
+        <td>${formatCurrency(entry.amount)}</td>
+        <td>${escapeHtml(entry.notes || "-")}</td>
+        <td>${escapeHtml(entry.createdBy || "Admin")}</td>
+        ${showBalance ? `<td>${formatLedgerBalance(balanceInPaise / 100, formatCurrency)}</td>` : ""}
+      </tr>
+    `);
+  }
+  if (!rows.length && emptyMessage) {
+    return `<tr><td colspan="${showBalance ? 6 : 5}" class="muted">${emptyMessage}</td></tr>`;
+  }
+  return rows.reverse().join("");
+}
+
+function mountAttendanceCalendar(calendar, entries, onMonthChange) {
+  const attendanceByDay = new Map();
+  for (const entry of entries) {
+    const day = getEntryDay(entry.createdAt);
+    if (day && Object.hasOwn(ATTENDANCE_MARKS, entry.status) && !attendanceByDay.has(day)) {
+      attendanceByDay.set(day, entry);
+    }
+  }
+
+  calendar.innerHTML = `
+    <div class="attendance-calendar__header">
+      <h2 id="attendanceCalendarTitle">Attendance Calendar</h2>
+      <div class="attendance-calendar__navigation">
+        <button type="button" class="ghost-button" data-calendar-month="-1" aria-label="Previous month" title="Previous month">&#8249;</button>
+        <strong id="attendanceCalendarMonth" aria-live="polite"></strong>
+        <button type="button" class="ghost-button" data-calendar-month="1" aria-label="Next month" title="Next month">&#8250;</button>
+      </div>
+    </div>
+    ${renderProfileDateFilter("attendanceDateFilter", "Filter attendance by date")}
+    <p id="attendanceDateFilterEmpty" class="muted" role="status" hidden>No attendance recorded for these dates in this month.</p>
+    <table class="attendance-calendar__table" aria-labelledby="attendanceCalendarTitle attendanceCalendarMonth">
+      <thead><tr>${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => `<th scope="col">${day}</th>`).join("")}</tr></thead>
+      <tbody></tbody>
+    </table>
+    <ul class="attendance-calendar__legend">
+      ${Object.entries(ATTENDANCE_MARKS).map(([status, { symbol, style }]) => `
+        <li><strong class="attendance-calendar__mark ${style}" aria-hidden="true">${symbol}</strong> ${status}</li>
+      `).join("")}
+    </ul>
+  `;
+
+  const today = new Date();
+  const latestDay = [...attendanceByDay.keys()].sort().at(-1);
+  const latestAttendance = latestDay ? new Date(`${latestDay}T12:00:00`) : today;
+  const initialDate = Number.isNaN(latestAttendance.getTime()) ? today : latestAttendance;
+  let month = new Date(initialDate.getFullYear(), initialDate.getMonth(), 1);
+  let dateRange = {};
+  const heading = calendar.querySelector("#attendanceCalendarMonth");
+  const days = calendar.querySelector("tbody");
+  const emptyRange = calendar.querySelector("#attendanceDateFilterEmpty");
+  const navigation = calendar.querySelectorAll("[data-calendar-month]");
+  const [previous, next] = navigation;
+  const monthFormat = new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric" });
+  const renderMonth = () => {
+    const monthKey = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}`;
+    const monthLabel = monthFormat.format(month);
+    const attendance = [...attendanceByDay]
+      .filter(([day]) => day.slice(0, 7) === monthKey)
+      .map(([, entry]) => entry);
+    heading.textContent = monthLabel;
+    days.innerHTML = buildAttendanceWeeks(month, monthKey, today, attendanceByDay, dateRange);
+    emptyRange.hidden = !(dateRange.fromDate || dateRange.toDate)
+      || attendance.some((entry) => isDayInProfileRange(getEntryDay(entry.createdAt), dateRange));
+    previous.disabled = Boolean(dateRange.fromDate && monthKey <= dateRange.fromDate.slice(0, 7));
+    next.disabled = Boolean(dateRange.toDate && monthKey >= dateRange.toDate.slice(0, 7));
+    onMonthChange(monthKey, monthLabel, attendance);
+  };
+  navigation.forEach((button) => {
+    button.addEventListener("click", () => {
+      month = new Date(month.getFullYear(), month.getMonth() + Number(button.dataset.calendarMonth), 1);
+      renderMonth();
+    });
+  });
+  bindProfileDateFilter(calendar.querySelector("#attendanceDateFilter"), (range) => {
+    dateRange = range;
+    const date = range.fromDate || range.toDate;
+    if (date) {
+      month = new Date(`${date.slice(0, 7)}-01T00:00:00`);
+    }
+    renderMonth();
+  });
+  renderMonth();
+}
+
+function buildAttendanceWeeks(month, monthKey, today, attendanceByDay, dateRange) {
+  const year = month.getFullYear();
+  const monthIndex = month.getMonth();
+  const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
+  const firstWeekday = month.getDay();
+  const isCurrentMonth = year === today.getFullYear() && monthIndex === today.getMonth();
+  const rows = [];
+  for (let week = 0; week < firstWeekday + daysInMonth; week += 7) {
+    const cells = Array.from({ length: 7 }, (_, weekday) => {
+      const day = week + weekday - firstWeekday + 1;
+      if (day < 1 || day > daysInMonth) {
+        return '<td class="attendance-calendar__empty" aria-hidden="true"></td>';
+      }
+      const date = `${monthKey}-${String(day).padStart(2, "0")}`;
+      if (!isDayInProfileRange(date, dateRange)) {
+        return `<td class="attendance-calendar__out-of-range"><time datetime="${date}">${day}</time></td>`;
+      }
+      const status = attendanceByDay.get(date)?.status;
+      const mark = ATTENDANCE_MARKS[status];
+      const isToday = isCurrentMonth && day === today.getDate();
+      return `<td${mark ? ` class="${mark.style}" title="${status}"` : ""}>
+        <time datetime="${date}"${isToday ? ' aria-current="date"' : ""}>${day}</time>
+        ${mark ? `<strong class="attendance-calendar__mark" role="img" aria-label="${status}">${mark.symbol}</strong>` : ""}
+      </td>`;
+    });
+    rows.push(`<tr>${cells.join("")}</tr>`);
+  }
+  return rows.join("");
+}
+
+function getEntryDay(value) {
+  if (!value) {
+    return "";
+  }
+  // Ledger and attendance entries are saved against a calendar day.
+  const storedDay = String(value).match(/^\d{4}-\d{2}-\d{2}/)?.[0];
+  if (storedDay) {
+    return storedDay;
+  }
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "" : date.toISOString().slice(0, 10);
 }
 
 function renderEmployeeListStats(party) {
@@ -264,58 +510,6 @@ function renderEmployeeListStats(party) {
   `;
 }
 
-function renderAttendanceTable(party) {
-  if (partyType !== "Employee") {
-    return "";
-  }
-  if (!party.attendanceEntries.length) {
-    return `<div class="empty-state">No attendance entries found for this employee.</div>`;
-  }
-  return `
-    <div class="section-header ledger-profile-subheader">
-      <h2>Attendance & Salary Entries</h2>
-    </div>
-    <div class="report-table-wrap">
-      <table class="report-table">
-        <thead>
-          <tr>
-            <th>Date</th>
-            <th>Attendance</th>
-            <th>Daily Salary</th>
-            <th>Salary</th>
-            <th>Notes</th>
-            <th>Added By</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${party.attendanceEntries
-            .map(
-              (entry) => `
-                <tr>
-                  <td>${formatDateTime(entry.createdAt)}</td>
-                  <td>${escapeHtml(entry.status)}</td>
-                  <td>${formatCurrency(entry.dailySalary)}</td>
-                  <td>${formatCurrency(entry.salaryAmount)}</td>
-                  <td>${escapeHtml(entry.notes || "-")}</td>
-                  <td>${escapeHtml(entry.createdBy || "Admin")}</td>
-                </tr>
-              `
-            )
-            .join("")}
-        </tbody>
-      </table>
-    </div>
-  `;
-}
-
-function isWithinRange(value, fromDate, toDate) {
-  if (!value) {
-    return false;
-  }
-  const date = new Date(value).toISOString().slice(0, 10);
-  return date >= fromDate && date <= toDate;
-}
-
 function openPdfDialog(name) {
   state.pdfPartyName = name;
   const today = getCurrentDateValue();
@@ -324,172 +518,126 @@ function openPdfDialog(name) {
   elements.pdfDialog.showModal();
 }
 
-function makeProfilePdfForDateRange() {
+async function makeProfilePdfForDateRange() {
+  const button = elements.pdfForm.querySelector('[type="submit"]');
+  if (button.disabled) return;
   let fromDate = elements.pdfFromDate.value || getCurrentDateValue();
   let toDate = elements.pdfToDate.value || fromDate;
-  if (fromDate > toDate) {
-    [fromDate, toDate] = [toDate, fromDate];
-  }
+  if (fromDate > toDate) [fromDate, toDate] = [toDate, fromDate];
 
-  const entries = state.entries.filter(
-    (entry) =>
-      entry.partyType === partyType &&
-      normalizeName(entry.partyName) === normalizeName(state.pdfPartyName) &&
-      isWithinRange(entry.createdAt, fromDate, toDate)
-  );
-  const attendance = state.attendance.filter(
-    (entry) => normalizeName(entry.employeeName) === normalizeName(state.pdfPartyName) && isWithinRange(entry.createdAt, fromDate, toDate)
-  );
-  const party = getPartySummaries(entries, attendance).find((item) => normalizeName(item.name) === normalizeName(state.pdfPartyName));
-  if (!party) {
+  const name = normalizeName(state.pdfPartyName);
+  const ledger = state.entries.filter((entry) => entry.partyType === partyType && normalizeName(entry.partyName) === name);
+  const isEmployee = partyType === "Employee";
+  const attendance = isEmployee ? state.attendance.filter((entry) => normalizeName(entry.employeeName) === name) : [];
+  const profile = isEmployee ? getEmployeeProfileByName(state.pdfPartyName) : null;
+  if (!ledger.length && !attendance.length && !profile) {
     window.alert("No profile data found for PDF.");
     return;
   }
 
-  const bytes = buildProfilePdf(party, fromDate, toDate);
-  const blob = new Blob([bytes], { type: "application/pdf" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `${sanitizeFilename(partyType)}-${sanitizeFilename(party.name)}-${fromDate}-to-${toDate}-Ledger.pdf`;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  elements.pdfDialog.close();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  button.disabled = true;
+  button.textContent = "Making PDF...";
+  elements.pdfForm.inert = true;
+  try {
+    await document.fonts.ready;
+    const report = buildProfileStatement(ledger, attendance, { fromDate, toDate }, isEmployee);
+    const { pdf } = await window.buildA4TableReport(report);
+    const url = URL.createObjectURL(pdf);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${sanitizeFilename(partyType)}-${sanitizeFilename(state.pdfPartyName)}-${fromDate}-to-${toDate}-Ledger.pdf`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    elements.pdfDialog.close();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch (error) {
+    console.error("Ledger PDF generation failed", error);
+    window.alert("Could not make the ledger PDF.");
+  } finally {
+    elements.pdfForm.inert = false;
+    button.disabled = false;
+    button.textContent = "Make PDF";
+  }
 }
 
-function buildProfilePdf(party, fromDate, toDate) {
-  const pageWidth = 595;
-  const pageHeight = 842;
-  const margin = 42;
-  const lineHeight = 14;
-  const bottom = 42;
-  const pages = [];
-  let lines = [];
-  let y = pageHeight - margin;
-
-  function addLine(text, size = 10) {
-    if (y < bottom) {
-      pages.push(lines);
-      lines = [];
-      y = pageHeight - margin;
-    }
-    lines.push({ text: sanitizePdfText(text), x: margin, y, size });
-    y -= lineHeight;
-  }
-
-  addLine("Ramesh sweets", 18);
-  addLine(`${partyType} Ledger Profile`, 14);
-  addLine(`Name: ${party.name}`, 12);
-  addLine(`Date: ${fromDate} to ${toDate}`, 10);
-  addLine(`Entries: ${party.entries.length}`, 10);
-  if (partyType === "Employee") {
-    addLine(`Daily Salary: ${formatPdfCurrency(party.dailySalary)}`, 10);
-    addLine(`Salary Payable: ${formatPdfCurrency(party.salaryPayable)}`, 10);
-    addLine(`Attendance Entries: ${party.attendanceEntries.length}`, 10);
-    addLine(`Present: ${formatNumber(party.presentCount)} | Half Day: ${formatNumber(party.halfDayCount)}`, 10);
-    addLine(`Absent: ${formatNumber(party.absentCount)} | Paid Leave: ${formatNumber(party.paidLeaveCount)}`, 10);
-  }
-  addLine(`Debit / Paid: ${formatPdfCurrency(party.debit)}`, 10);
-  addLine(`Credit / Payable: ${formatPdfCurrency(party.credit)}`, 10);
-  addLine(`Balance: ${formatPdfCurrency(party.balance)}`, 10);
-  addLine(" ");
-  addLine("Date | Entry | Amount | Notes | Added By", 10);
-  addLine("------------------------------------------------------------", 10);
-
-  party.entries.forEach((entry) => {
-    const row = `${formatDateTime(entry.createdAt)} | ${entry.entryType} | ${formatPdfCurrency(entry.amount)} | ${entry.notes || "-"} | ${entry.createdBy || "Admin"}`;
-    wrapPdfLine(row, 82).forEach((line) => addLine(line, 9));
-    addLine(" ");
+function buildProfileStatement(ledger, attendance, range, isEmployee) {
+  const paise = (amount) => Math.round(Number(amount || 0) * 100);
+  const money = (amount) => formatCurrency(amount / 100);
+  const balanceText = (amount) => formatLedgerBalance(amount / 100, formatCurrency);
+  const ledgerAmount = (entry) => paise(entry.amount) * (entry.entryType === "Debit" ? -1 : 1);
+  const opening = ledger.filter((entry) => {
+    const day = getEntryDay(entry.createdAt);
+    return day && day < range.fromDate;
+  }).reduce((sum, entry) => sum + ledgerAmount(entry), 0);
+  const byDate = (a, b) => new Date(a.createdAt) - new Date(b.createdAt);
+  const matches = (entry) => isDayInProfileRange(getEntryDay(entry.createdAt), range);
+  const entries = ledger.filter(matches).sort(byDate);
+  const days = attendance.filter(matches).sort(byDate);
+  const debit = entries.filter(({ entryType }) => entryType === "Debit").reduce((sum, entry) => sum + paise(entry.amount), 0);
+  const credit = entries.filter(({ entryType }) => entryType !== "Debit").reduce((sum, entry) => sum + paise(entry.amount), 0);
+  const salary = days.reduce((sum, entry) => sum + paise(entry.salaryAmount), 0);
+  const closing = opening + credit - debit;
+  let runningBalance = opening;
+  const columns = [["Date / Time", 108], ["Debit / Paid", 92, true], ["Credit / Payable", 100, true],
+    ["Notes", isEmployee ? 289 : 181], ["Added By", 109]];
+  if (!isEmployee) columns.push(["Running Balance", 108, true]);
+  const rows = entries.map((entry) => {
+    runningBalance += ledgerAmount(entry);
+    const isDebit = entry.entryType === "Debit";
+    const amount = money(paise(entry.amount));
+    const row = [statementEntryTime(entry.createdAt), isDebit ? amount : "-", isDebit ? "-" : amount, entry.notes || "-", entry.createdBy || "Not recorded"];
+    if (!isEmployee) row.push(balanceText(runningBalance));
+    return row;
   });
-  if (partyType === "Employee") {
-    addLine("Attendance | Salary Entries", 10);
-    addLine("------------------------------------------------------------", 10);
-    party.attendanceEntries.forEach((entry) => {
-      const row = `${formatDateTime(entry.createdAt)} | ${entry.status} | Daily ${formatPdfCurrency(entry.dailySalary)} | Salary ${formatPdfCurrency(entry.salaryAmount)} | ${entry.notes || "-"} | ${entry.createdBy || "Admin"}`;
-      wrapPdfLine(row, 82).forEach((line) => addLine(line, 9));
-      addLine(" ");
+  const sections = [{
+    title: "Ledger Entries", note: `${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}`,
+    columns, rows, total: ["Period totals", money(debit), money(credit), "", "", ...(!isEmployee ? [balanceText(closing)] : [])],
+  }];
+  if (isEmployee) {
+    const count = (status) => days.filter((entry) => entry.status === status).length;
+    sections.push({
+      title: "Attendance and Salary", note: `Present ${count('Present')} | Half ${count('Half Day')} | Absent ${count('Absent')} | Leave ${count('Paid Leave')}`,
+      columns: [["Date / Time", 108], ["Status", 76], ["Daily Rate", 88, true], ["Salary", 88, true], ["Notes", 229], ["Added By", 109]],
+      rows: days.map((entry) => [statementEntryTime(entry.createdAt), entry.status, money(paise(entry.dailySalary)), money(paise(entry.salaryAmount)),
+        entry.notes || "-", entry.createdBy || "Not recorded"]),
+      total: ["Total salary", "", "", money(salary), "", ""],
     });
   }
-
-  pages.push(lines);
-
-  const objects = [];
-  const pageObjectIds = [];
-  const fontObjectId = 3;
-  objects[1] = "<< /Type /Catalog /Pages 2 0 R >>";
-  objects[2] = "";
-  objects[fontObjectId] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>";
-
-  pages.forEach((pageLines, index) => {
-    const contentObjectId = 4 + index * 2;
-    const pageObjectId = contentObjectId + 1;
-    pageObjectIds.push(pageObjectId);
-    const stream = pageLines
-      .map((line) => `BT /F1 ${line.size} Tf ${line.x} ${line.y} Td (${escapePdfString(line.text)}) Tj ET`)
-      .join("\n");
-    objects[contentObjectId] = `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`;
-    objects[pageObjectId] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWidth} ${pageHeight}] /Resources << /Font << /F1 ${fontObjectId} 0 R >> >> /Contents ${contentObjectId} 0 R >>`;
-  });
-
-  objects[2] = `<< /Type /Pages /Kids [${pageObjectIds.map((id) => `${id} 0 R`).join(" ")}] /Count ${pageObjectIds.length} >>`;
-
-  let pdf = "%PDF-1.4\n";
-  const offsets = [0];
-  for (let index = 1; index < objects.length; index += 1) {
-    offsets[index] = pdf.length;
-    pdf += `${index} 0 obj\n${objects[index]}\nendobj\n`;
-  }
-  const xrefOffset = pdf.length;
-  pdf += `xref\n0 ${objects.length}\n0000000000 65535 f \n`;
-  for (let index = 1; index < objects.length; index += 1) {
-    pdf += `${String(offsets[index]).padStart(10, "0")} 00000 n \n`;
-  }
-  pdf += `trailer\n<< /Size ${objects.length} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
-
-  return new Uint8Array([...pdf].map((char) => char.charCodeAt(0)));
+  const stats = isEmployee
+    ? [["DEBIT / PAID", money(debit)], ["CREDIT / PAYABLE", money(credit)], ["SALARY PAYABLE", money(salary)],
+      ["NET FOR PERIOD", balanceText(credit + salary - debit)]]
+    : [["OPENING BALANCE", balanceText(opening)], ["DEBIT / PAID", money(debit)], ["CREDIT / PAYABLE", money(credit)],
+      ["CLOSING BALANCE", balanceText(closing)]];
+  return {
+    title: `${partyType} Ledger`,
+    subtitle: `Account: ${state.pdfPartyName}`,
+    date: `${statementDate(range.fromDate)} to ${statementDate(range.toDate)}`,
+    dateCaption: "Statement period (inclusive)", stats, sections,
+    footer: isEmployee ? "Period net includes attendance salary and ledger entries." : "Running balance includes entries before the selected period.",
+  };
 }
 
-function wrapPdfLine(text, maxLength) {
-  const words = sanitizePdfText(text).split(/\s+/);
-  const lines = [];
-  let current = "";
-  words.forEach((word) => {
-    const next = current ? `${current} ${word}` : word;
-    if (next.length > maxLength) {
-      lines.push(current);
-      current = word;
-    } else {
-      current = next;
-    }
-  });
-  if (current) {
-    lines.push(current);
-  }
-  return lines;
+function statementDate(isoDay) {
+  const [year, month, day] = isoDay.split("-");
+  return [day, month, year].join("/");
 }
 
-function formatPdfCurrency(value) {
-  return `Rs. ${Number(value || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
-}
-
-function sanitizePdfText(value) {
-  return String(value ?? "").replace(/[^\x20-\x7E]/g, " ");
-}
-
-function escapePdfString(value) {
-  return sanitizePdfText(value).replaceAll("\\", "\\\\").replaceAll("(", "\\(").replaceAll(")", "\\)");
+function statementEntryTime(value) {
+  const day = getEntryDay(value);
+  if (!day) return "-";
+  const clock = String(value).match(/T(\d\d:\d\d)/)?.[1];
+  return clock ? statementDate(day) + " " + clock : statementDate(day);
 }
 
 function sanitizeFilename(value) {
   return String(value || "Ledger").replace(/[^a-z0-9_-]+/gi, "-").replace(/^-+|-+$/g, "") || "Ledger";
 }
 
-function getPartySummaries(entries, attendanceEntries = []) {
+function getPartySummaries(entries, attendanceEntries = [], profiles = state.employeeProfiles) {
   const parties = new Map();
   if (partyType === "Employee") {
-    state.employeeProfiles.forEach((profile) => {
+    profiles.forEach((profile) => {
       ensureParty(parties, profile.name, profile);
     });
   }

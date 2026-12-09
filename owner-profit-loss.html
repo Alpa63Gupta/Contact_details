@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Sweet Cost | Ramesh Sweets</title>
+    <link rel="stylesheet" href="styles.css" />
+    <script src="pos-depth.js"></script>
+    <link rel="stylesheet" href="pos-depth.css" media="screen" />
+  </head>
+  <body>
+    <main class="transfer-layout">
+      <div class="panel transfer-shell report-shell">
+        <header class="section-header report-toolbar">
+          <div>
+            <p class="eyebrow">Owner Dashboard</p>
+            <h1>Sweet Cost</h1>
+          </div>
+          <a class="ghost-button transfer-link" href="index.html">Back to Dashboard</a>
+        </header>
+        <form id="sweetCostForm" novalidate>
+          <div class="section-header report-section sweet-cost-toolbar">
+            <label>Outlet
+              <select id="sweetCostOutlet" disabled></select>
+            </label>
+            <label>Search sweets
+              <input id="sweetCostSearch" type="search" placeholder="Sweet name" autocomplete="off" />
+            </label>
+            <button id="sweetCostSave" class="button accent" type="submit" disabled>Save Costs</button>
+          </div>
+          <p id="sweetCostStatus" class="muted" role="status"></p>
+          <div id="sweetCostList" class="report-table-wrap"></div>
+        </form>
+      </div>
+    </main>
+    <dialog id="sweetCostCalculator" class="receipt-dialog">
+      <form id="sweetCostCalculatorForm" class="receipt stack">
+        <div class="section-header">
+          <h2>Batch Cost</h2>
+          <button id="sweetCostCalculatorClose" class="ghost-button" type="button">Close</button>
+        </div>
+        <strong id="sweetCostCalculatorItem"></strong>
+        <label>Total batch cost (INR)
+          <input id="sweetCostBatchAmount" type="number" min="0" step="0.01" inputmode="decimal" required />
+        </label>
+        <label><span id="sweetCostBatchYieldLabel">Finished quantity</span>
+          <input id="sweetCostBatchYield" type="number" min="0.001" step="any" inputmode="decimal" required />
+        </label>
+        <div class="summary-row">
+          <span id="sweetCostBatchResultLabel">Unit cost</span>
+          <output id="sweetCostBatchResult" aria-live="polite"></output>
+        </div>
+        <button id="sweetCostApply" class="button accent" type="submit" disabled>Use Cost</button>
+      </form>
+    </dialog>
+    <script src="db.js"></script>
+    <script src="owner-profit-loss.js"></script>
+  </body>
+</html>

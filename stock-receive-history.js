@@ -128,7 +128,7 @@ function renderList(entries) {
             <strong>${formatNumber(entry.quantity)} ${escapeHtml(entry.unit)}</strong>
           </div>
           <div class="order-row muted">
-            <span>${entry.transferType === "out" ? "Item Out" : "Item In"}</span>
+            <span>${entry.transferType === "out" ? "Item Out" : "Item In"}${entry.destinationOutletName ? ` | To: ${escapeHtml(entry.destinationOutletName)}` : ""}</span>
             <span>${new Date(entry.createdAt).toLocaleString("en-IN")}</span>
           </div>
           <div class="order-row muted">

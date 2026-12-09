@@ -11,49 +11,69 @@
       rel="stylesheet"
     />
     <link rel="stylesheet" href="styles.css" />
+    <script src="pos-depth.js"></script>
+    <link rel="stylesheet" href="pos-depth.css" media="screen" />
   </head>
   <body>
     <section id="loginScreen" class="login-screen">
       <div class="login-card">
-        <p class="eyebrow">Ramesh sweets</p>
-        <h1>Ramesh sweets</h1>
-        <p class="muted">Choose how you want to enter the system.</p>
+        <p class="eyebrow">Point of Sale</p>
+        <h1>Ramesh Sweets</h1>
         <div id="loginMessage" class="login-message" hidden></div>
         <div class="login-actions">
           <section class="login-option">
             <h2>Owner</h2>
             <label>
               Password
-              <input id="ownerPassword" type="password" placeholder="Enter owner password" />
+              <input id="ownerPassword" type="password" autocomplete="current-password" />
             </label>
             <button id="loginOwner" class="button accent" type="button">Login As Owner</button>
           </section>
           <section class="login-option">
             <h2>Admin</h2>
+            <label>Employee Name <input id="adminLoginId" type="text" autocomplete="username" /></label>
             <label>
               Password
-              <input id="adminPassword" type="password" placeholder="Enter admin password" />
+              <input id="adminPassword" type="password" autocomplete="current-password" />
             </label>
             <button id="loginAdmin" class="button accent" type="button">Login As Admin</button>
           </section>
-          <section class="login-option">
+          <form id="cashierLoginForm" class="login-option">
             <h2>Cashier</h2>
+            <label>Employee Name <input id="cashierLoginId" type="text" value="Cashier" autocomplete="username" required /></label>
             <label>
               Outlet
               <select id="cashierOutletSelect"></select>
             </label>
             <label>
               Password
-              <input id="cashierPassword" type="password" placeholder="Enter cashier password" />
+              <input id="cashierPassword" type="password" autocomplete="current-password" required />
             </label>
-            <button id="loginCashier" class="ghost-button login-ghost" type="button">Login As Cashier</button>
-          </section>
+            <button id="loginCashier" class="ghost-button login-ghost" type="submit">Login As Cashier</button>
+          </form>
+          <form id="warehouseLoginForm" class="login-option">
+            <h2>Warehouse</h2>
+            <label>Employee Name <input id="warehouseLoginId" type="text" autocomplete="username" /></label>
+            <label>
+              Password
+              <input id="warehousePassword" type="password" autocomplete="current-password" required />
+            </label>
+            <button id="loginWarehouse" class="button accent" type="submit">Open Warehouse</button>
+          </form>
         </div>
       </div>
     </section>
 
-    <div id="appLayout" class="layout">
-      <aside class="sidebar">
+    <div id="appLayout" class="layout" data-compact-view="catalog" hidden>
+      <header class="compact-dashboard-bar">
+        <div class="compact-dashboard-title"><strong>Ramesh Sweets</strong><span id="compactPosOutlet"></span></div>
+        <nav class="compact-dashboard-nav" aria-label="POS views">
+          <button class="ghost-button" type="button" data-compact-target="catalog" aria-controls="posCatalogPane" aria-pressed="true">Catalog</button>
+          <button class="ghost-button" type="button" data-compact-target="bill" aria-controls="posBillPane" aria-pressed="false">Bill <span id="compactBillCount">(0)</span></button>
+          <button class="ghost-button" type="button" data-compact-target="menu" aria-controls="posMenuPane" aria-pressed="false">Menu</button>
+        </nav>
+      </header>
+      <aside id="posMenuPane" class="sidebar" data-compact-pane="menu">
         <div>
           <p class="eyebrow">Counter POS</p>
           <div class="dashboard-title-stack">
@@ -71,13 +91,14 @@
         <section class="panel">
           <div class="panel-header">
             <h2>Navigation</h2>
-            <button id="posSidebarToggle" class="ghost-button quick-toggle-button" type="button" aria-label="Toggle quick actions">Ã—</button>
+            <button id="posSidebarToggle" class="ghost-button quick-toggle-button" type="button" aria-label="Toggle quick actions">
+              <svg aria-hidden="true"><use href="ledger-icons.svg#panel-left-close"></use></svg>
+            </button>
           </div>
             <div class="sidebar-categories">
               <button id="posNavRecentOrders" class="filter-button" type="button">Recent Orders</button>
               <button id="posLowStock" class="filter-button" type="button">Low Stock</button>
               <button id="posExpense" class="filter-button" type="button">Expense</button>
-              <button id="posReports" class="filter-button" type="button">Reports</button>
               <button id="posStockTransfer" class="filter-button notify-button" type="button">
                 <span>Stock Receive</span>
                 <span id="posStockTransferCount" class="notification-pill" hidden>0</span>
@@ -88,7 +109,7 @@
 
       </aside>
 
-      <main class="main">
+      <main id="posCatalogPane" class="main" data-compact-pane="catalog">
         <section class="hero">
           <div>
             <p class="eyebrow">Counter Catalog</p>
@@ -97,26 +118,34 @@
           <div class="search-wrap">
             <label class="search">
               <span>Search catalog</span>
-              <input id="searchInput" type="search" placeholder="Search sweets, snacks, boxes..." />
+              <input id="searchInput" type="search" placeholder="Item name" />
             </label>
           </div>
         </section>
 
-        <section class="catalog-section">
-          <div class="section-header">
-            <h2>Catalog</h2>
-            <div class="filter-pills" id="categoryFilters"></div>
+        <section class="catalog-section pos-catalog-section">
+          <div class="section-header pos-catalog-header">
+            <h2 id="catalogHeading">Catalog</h2>
+            <div class="filter-pills" id="categoryFilters" role="group" aria-label="Product categories"></div>
           </div>
-          <div id="catalog" class="catalog"></div>
+          <div id="catalogScroll" class="catalog-scroll" role="region" aria-labelledby="catalogHeading" tabindex="0">
+            <div id="catalog" class="catalog"></div>
+          </div>
         </section>
       </main>
 
-      <aside class="cart-pane">
+      <aside id="posBillPane" class="cart-pane" data-compact-pane="bill">
         <section class="panel bill-panel">
           <div class="panel-header">
             <h2>Current Bill</h2>
             <button id="clearCart" class="ghost-button" type="button">Clear</button>
           </div>
+          <div class="bill-draft-actions">
+            <button id="holdBill" class="ghost-button" type="button" disabled>Hold Bill</button>
+            <button id="openBillWaitlist" class="ghost-button" type="button" aria-haspopup="dialog"
+              aria-controls="billWaitlistDialog">Waitlist <span id="billWaitlistCount">(0)</span></button>
+          </div>
+          <p id="billDraftStatus" class="muted bill-draft-status" role="status"></p>
 
           <label>
             Customer name
@@ -139,52 +168,101 @@
               </label>
             </div>
 
-            <label>
-              Payment method
-              <select id="paymentMethod">
-                <option value="Cash">Cash</option>
-                <option value="Card">Card</option>
-                <option value="UPI">UPI</option>
-                <option value="Credit">Credit</option>
-                <option value="Split Bill">Split Bill</option>
-              </select>
-            </label>
-
-            <div id="splitPaymentSection" class="summary" hidden>
-              <div class="panel-header">
-                <h3>Split Bill</h3>
-              </div>
-              <div class="grid two">
-                <label>
-                  Cash
-                  <input id="splitCash" type="number" min="0" step="0.01" value="0" />
-                </label>
-                <label>
-                  Card
-                  <input id="splitCard" type="number" min="0" step="0.01" value="0" />
-                </label>
-                <label>
-                  UPI
-                  <input id="splitUpi" type="number" min="0" step="0.01" value="0" />
-                </label>
-                <label>
-                  Credit
-                  <input id="splitCredit" type="number" min="0" step="0.01" value="0" />
-                </label>
-              </div>
-              <div id="splitPaymentSummary" class="summary"></div>
-            </div>
-
             <div class="summary" id="summary"></div>
             <button id="checkoutButton" class="button accent" type="button">Complete Sale</button>
           </div>
         </section>
-
       </aside>
     </div>
 
-    <div id="adminLayout" class="layout admin-layout">
-      <aside class="sidebar">
+    <dialog id="billWaitlistDialog" class="receipt-dialog item-dialog" aria-labelledby="billWaitlistTitle" data-guarded-print>
+      <div class="receipt item-form">
+        <div class="panel-header">
+          <h2 id="billWaitlistTitle">Bill Waitlist</h2>
+          <button id="closeBillWaitlist" class="ghost-button" type="button" autofocus>Close</button>
+        </div>
+        <p id="billWaitlistStatus" class="muted bill-draft-status" role="status"></p>
+        <div id="billWaitlist" class="history-list"></div>
+      </div>
+    </dialog>
+
+    <dialog id="paymentDialog" class="receipt-dialog item-dialog" aria-labelledby="paymentTitle">
+      <form id="paymentForm" class="receipt item-form">
+        <h2 id="paymentTitle">Select Payment Mode</h2>
+        <p id="paymentOrderService" class="muted"></p>
+        <div class="summary-row summary-total">
+          <span>Amount due</span>
+          <strong id="paymentTotal"></strong>
+        </div>
+        <fieldset id="paymentModes">
+          <legend class="payment-mode-legend">Payment method</legend>
+          <div class="payment-mode-grid">
+            <label class="payment-mode-option">
+              <input type="radio" name="paymentMethod" value="Cash" required autofocus />
+              <span><svg aria-hidden="true"><use href="ledger-icons.svg#banknote"></use></svg>Cash</span>
+            </label>
+            <label class="payment-mode-option">
+              <input type="radio" name="paymentMethod" value="Card" />
+              <span><svg aria-hidden="true"><use href="ledger-icons.svg#credit-card"></use></svg>Card</span>
+            </label>
+            <label class="payment-mode-option">
+              <input type="radio" name="paymentMethod" value="UPI" />
+              <span><svg aria-hidden="true"><use href="ledger-icons.svg#smartphone"></use></svg>UPI</span>
+            </label>
+            <label class="payment-mode-option">
+              <input type="radio" name="paymentMethod" value="Credit" />
+              <span><svg aria-hidden="true"><use href="ledger-icons.svg#book-open"></use></svg>Credit</span>
+            </label>
+            <label class="payment-mode-option">
+              <input type="radio" name="paymentMethod" value="Split Bill" />
+              <span><svg aria-hidden="true"><use href="ledger-icons.svg#split"></use></svg>Split Bill</span>
+            </label>
+          </div>
+        </fieldset>
+
+        <div id="splitPaymentSection" class="summary" hidden>
+          <div class="panel-header">
+            <h3>Split Bill</h3>
+          </div>
+          <div class="grid two">
+            <label>
+              Cash
+              <input id="splitCash" type="number" min="0" step="0.01" value="0" />
+            </label>
+            <label>
+              Card
+              <input id="splitCard" type="number" min="0" step="0.01" value="0" />
+            </label>
+            <label>
+              UPI
+              <input id="splitUpi" type="number" min="0" step="0.01" value="0" />
+            </label>
+            <label>
+              Credit
+              <input id="splitCredit" type="number" min="0" step="0.01" value="0" />
+            </label>
+          </div>
+          <div id="splitPaymentSummary"></div>
+        </div>
+
+        <p id="billPaymentHoldStatus" class="muted bill-draft-status" role="status"></p>
+        <div class="receipt-actions expense-actions">
+          <button id="cancelPayment" class="ghost-button" type="button">Cancel</button>
+          <button id="holdPaymentBill" class="ghost-button" type="button">Hold Bill</button>
+          <button id="confirmPayment" class="button accent" type="submit" disabled>Confirm Sale</button>
+        </div>
+      </form>
+    </dialog>
+
+    <div id="adminLayout" class="layout admin-layout" data-compact-view="overview" hidden>
+      <header class="compact-dashboard-bar">
+        <div class="compact-dashboard-title"><strong>Ramesh Sweets</strong><span>Admin</span></div>
+        <nav class="compact-dashboard-nav" aria-label="Admin views">
+          <button class="ghost-button" type="button" data-compact-target="overview" aria-controls="adminOverviewPane" aria-pressed="true">Overview</button>
+          <button class="ghost-button" type="button" data-compact-target="menu" aria-controls="adminMenuPane" aria-pressed="false">Menu</button>
+        </nav>
+      </header>
+      <aside id="adminMenuPane" class="sidebar" data-compact-pane="menu">
         <div>
           <p class="eyebrow">Admin Dashboard</p>
           <div class="dashboard-title-stack">
@@ -201,8 +279,8 @@
               <h2>Quick Actions</h2>
             </div>
             <div class="sidebar-categories">
-              <button id="adminMenu" class="filter-button" type="button">Menu</button>
               <button id="adminStockChecking" class="filter-button" type="button">Stock Checking</button>
+              <a class="filter-button sidebar-action-link" href="stock-workspace.html?view=history">Item Stock History</a>
               <button id="adminLowStock" class="filter-button" type="button">Low Stock</button>
               <button id="adminStockTransfer" class="filter-button" type="button">Stock Transfer</button>
               <button id="adminLedger" class="filter-button" type="button">Ledger</button>
@@ -227,7 +305,7 @@
           </section>
         </aside>
 
-        <main class="main">
+        <main id="adminOverviewPane" class="main" data-compact-pane="overview">
           <section class="panel">
             <div class="panel-header">
               <h2>Network Access</h2>
@@ -248,8 +326,15 @@
       </main>
     </div>
 
-    <div id="ownerLayout" class="layout admin-layout">
-      <aside class="sidebar">
+    <div id="ownerLayout" class="layout admin-layout" data-compact-view="overview" hidden>
+      <header class="compact-dashboard-bar">
+        <div class="compact-dashboard-title"><strong>Ramesh Sweets</strong><span>Owner</span></div>
+        <nav class="compact-dashboard-nav" aria-label="Owner views">
+          <button class="ghost-button" type="button" data-compact-target="overview" aria-controls="ownerOverviewPane" aria-pressed="true">Overview</button>
+          <button class="ghost-button" type="button" data-compact-target="menu" aria-controls="ownerMenuPane" aria-pressed="false">Menu</button>
+        </nav>
+      </header>
+      <aside id="ownerMenuPane" class="sidebar" data-compact-pane="menu">
         <div>
           <p class="eyebrow">Owner Dashboard</p>
           <div class="dashboard-title-stack">
@@ -268,9 +353,11 @@
           <div class="sidebar-categories">
             <button id="ownerViewPos" class="filter-button" type="button">Open POS</button>
             <button id="ownerTodayGlance" class="filter-button" type="button">Today At A Glance</button>
-            <button id="ownerRecentBillEdit" class="filter-button" type="button">Recent Bill Edit</button>
+            <button id="ownerDailyBills" class="filter-button" type="button">Daily Bills</button>
+            <button id="ownerProfitLoss" class="filter-button" type="button">Sweet Cost</button>
             <button id="ownerEmployeesButton" class="filter-button" type="button">Employee Access</button>
-            <button id="ownerMenu" class="filter-button" type="button">Menu</button>
+            <button id="ownerManageItems" class="filter-button" type="button">Manage Items</button>
+            <a class="filter-button sidebar-action-link" href="stock-workspace.html?view=history">Item Stock History</a>
             <button id="ownerLowStock" class="filter-button" type="button">Low Stock</button>
             <button id="ownerStockTransfer" class="filter-button" type="button">Stock Transfer</button>
             <button id="ownerExpense" class="filter-button" type="button">Expense</button>
@@ -296,10 +383,14 @@
             <input id="ownerOutletName" type="text" placeholder="New outlet name" />
             <button id="ownerAddOutlet" class="ghost-button" type="button">Add Outlet</button>
           </div>
+          <div class="outlet-management">
+            <button id="ownerRenameOutlet" class="ghost-button" type="button">Edit Name</button>
+            <button id="ownerDeleteOutlet" class="ghost-button danger-button" type="button" title="The main outlet cannot be deleted">Delete Outlet</button>
+          </div>
         </section>
       </aside>
 
-      <main class="main">
+      <main id="ownerOverviewPane" class="main" data-compact-pane="overview">
         <section class="panel owner-section-picker">
           <div class="panel-header">
             <h2>Owner Views</h2>
@@ -311,7 +402,7 @@
             <button class="filter-button" type="button" data-owner-section-button="reports">Reports</button>
             <button class="filter-button" type="button" data-owner-section-button="topItems">Top Selling Items</button>
             <button class="filter-button" type="button" data-owner-section-button="itemSales">Item Sales Report</button>
-            <button class="filter-button" type="button" data-owner-section-button="recentBills">Recent Bill Edit</button>
+            <button class="filter-button" type="button" data-owner-section-button="dailyBills">Daily Bills</button>
             <button class="filter-button" type="button" data-owner-section-button="network">Network Access</button>
           </div>
         </section>
@@ -368,11 +459,17 @@
           </div>
           <div id="ownerItemReport" class="report-table-wrap"></div>
         </section>
-        <section class="catalog-section owner-dashboard-section" data-owner-section="recentBills" hidden>
+        <section class="catalog-section owner-dashboard-section" id="ownerDailyBillsSection" data-owner-section="dailyBills" hidden>
           <div class="section-header">
             <div>
-              <h2>Recent Bill Edit</h2>
-              <p class="muted">Owner only bill edit and reprint list.</p>
+              <h2>Daily Bills</h2>
+              <p id="ownerBillCount" class="muted" role="status"></p>
+            </div>
+            <div class="owner-bill-filter">
+              <label for="ownerBillDate">Bill date
+                <input id="ownerBillDate" type="date" />
+              </label>
+              <button id="ownerBillsToday" class="ghost-button" type="button">Today</button>
             </div>
           </div>
           <div id="ownerOrders" class="history-list"></div>
@@ -380,21 +477,64 @@
       </main>
     </div>
 
-    <dialog id="receiptDialog" class="receipt-dialog">
+    <dialog id="outletEditDialog" class="receipt-dialog item-dialog" aria-labelledby="outletEditTitle">
+      <form id="outletEditForm" class="receipt item-form">
+        <h2 id="outletEditTitle">Edit Outlet Name</h2>
+        <label>
+          Outlet name
+          <input id="outletEditName" type="text" maxlength="80" required autofocus />
+        </label>
+        <div class="receipt-actions expense-actions">
+          <button id="cancelOutletEdit" class="ghost-button" type="button">Cancel</button>
+          <button id="saveOutletEdit" class="button accent" type="submit">Save Name</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="receiptDialog" class="receipt-dialog" data-guarded-print>
       <article id="receiptContent" class="receipt"></article>
       <div class="receipt-actions">
-        <button id="printReceipt" class="button accent" type="button">Print Receipt</button>
-        <button id="printToken" class="button" type="button">Print Token</button>
+        <button id="printReceipt" class="button accent" type="button">Print Bill</button>
+        <button id="printToken" class="button" type="button">Print KOT</button>
         <button id="closeReceipt" class="ghost-button" type="button">Close</button>
       </div>
     </dialog>
 
-    <dialog id="confirmationDialog" class="receipt-dialog confirmation-dialog">
+    <dialog id="confirmationDialog" class="receipt-dialog confirmation-dialog" data-guarded-print>
       <article id="confirmationContent" class="receipt confirmation-content"></article>
       <div class="receipt-actions">
-        <button id="confirmationPrint" class="button accent" type="button">Print Receipt</button>
-        <button id="confirmationPrintToken" class="button" type="button">Print Token</button>
+        <button id="confirmationPrint" class="button accent" type="button">Print Bill</button>
+        <button id="confirmationPrintToken" class="button" type="button">Print KOT</button>
         <button id="confirmationClose" class="ghost-button" type="button">Back To POS</button>
+      </div>
+    </dialog>
+
+    <dialog id="orderServiceDialog" class="receipt-dialog item-dialog" aria-labelledby="orderServiceTitle" data-guarded-print>
+      <div class="receipt item-form">
+        <div class="panel-header">
+          <h2 id="orderServiceTitle">Order Type</h2>
+          <button id="cancelOrderService" class="ghost-button" type="button">Cancel</button>
+        </div>
+        <div class="grid two">
+          <button id="selectTakeaway" class="button" type="button" autofocus>Takeaway</button>
+          <button id="selectDineIn" class="button" type="button" aria-expanded="false" aria-controls="dineInForm">Dine In</button>
+        </div>
+        <form id="dineInForm" class="stack" hidden>
+          <label>
+            Tag No.
+            <input id="dineInTag" type="text" maxlength="20" autocomplete="off" required />
+          </label>
+          <fieldset class="dine-in-product-picker">
+            <legend>Products for this tag</legend>
+            <label class="dine-in-product-option">
+              <input id="selectAllDineInItems" type="checkbox" />
+              <strong>Select All</strong>
+            </label>
+            <div id="dineInItems" class="dine-in-items"></div>
+            <p id="dineInItemsError" class="text-danger" role="alert" hidden>Select at least one product.</p>
+          </fieldset>
+          <button class="button accent" type="submit">Continue to Payment</button>
+        </form>
       </div>
     </dialog>
 
@@ -427,17 +567,12 @@
       </form>
     </dialog>
 
-    <dialog id="stockTransferDialog" class="receipt-dialog item-dialog">
+    <dialog id="stockTransferDialog" class="receipt-dialog item-dialog" aria-labelledby="stockTransferTitle">
       <form id="stockTransferForm" class="receipt item-form" method="dialog">
         <div class="panel-header">
-          <h2>Stock Transfer</h2>
+          <h2 id="stockTransferTitle">Stock Transfer</h2>
           <button id="cancelStockTransfer" class="ghost-button" type="button">Close</button>
         </div>
-        <label>
-          Item
-          <input id="stockTransferItem" type="text" list="stockTransferItemList" placeholder="Type item name" autocomplete="off" />
-          <datalist id="stockTransferItemList"></datalist>
-        </label>
         <label>
           Transfer Type
           <select id="stockTransferType">
@@ -446,16 +581,23 @@
           </select>
         </label>
         <label>
+          To Shop
+          <select id="stockTransferDestination" required></select>
+        </label>
+        <label>
+          Item
+          <input id="stockTransferItem" type="text" list="stockTransferItemList" placeholder="Type item name" autocomplete="off" required />
+          <datalist id="stockTransferItemList"></datalist>
+        </label>
+        <label>
           Quantity
           <input id="stockTransferQuantity" type="number" min="0.01" step="0.01" required />
         </label>
-        <label id="stockTransferShelfLifeWrap">
-          Shelf Life
-          <input id="stockTransferShelfLife" type="text" placeholder="Example: 2 days / 12 hours" />
-        </label>
         <div class="receipt-actions">
-          <button class="button accent" type="submit">Send Request</button>
+          <button id="cancelStockTransferEdit" class="ghost-button" type="button" hidden>Cancel Edit</button>
+          <button id="sendStockTransfer" class="button accent" type="submit">Send Request</button>
         </div>
+        <p id="stockTransferStatus" class="muted" role="status" hidden></p>
         <div class="panel-header">
           <h3>Transfer Entries</h3>
         </div>
@@ -523,8 +665,13 @@
             <select id="ownerEmployeeAccess">
               <option value="Cashier">Cashier</option>
               <option value="Admin">Admin</option>
+              <option value="Warehouse">Warehouse</option>
               <option value="Both">Both</option>
             </select>
+          </label>
+          <label id="ownerEmployeeOutletField">
+            POS Outlet
+            <select id="ownerEmployeeOutlet" required></select>
           </label>
           <label>
             Password
@@ -557,6 +704,7 @@
     </dialog>
 
     <script src="db.js"></script>
+    <script src="product-photos.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

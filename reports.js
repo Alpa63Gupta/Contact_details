@@ -325,6 +325,8 @@ function renderBillDetails(orders) {
               <div class="report-mini-pairs">
                 <span>Customer</span>
                 <strong>${escapeHtml(order.customerName || "Walk-in")}</strong>
+                <span>Billed by</span>
+                <strong>${escapeHtml(order.createdBy || "Not recorded")}</strong>
                 <span>Payment</span>
                 <strong>${escapeHtml(getPaymentText(order))}</strong>
                 <span>Subtotal</span>

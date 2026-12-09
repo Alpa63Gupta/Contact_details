@@ -6,7 +6,8 @@ CREATE TABLE IF NOT EXISTS app_state (
 
 CREATE TABLE IF NOT EXISTS app_users (
   username TEXT PRIMARY KEY,
-  role TEXT NOT NULL CHECK (role IN ('Admin', 'Cashier')),
+  role TEXT NOT NULL CHECK (role IN ('Admin', 'Cashier', 'Owner', 'Warehouse')),
+  outlet_id TEXT,
   password_hash TEXT NOT NULL,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -14,7 +15,8 @@ CREATE TABLE IF NOT EXISTS app_users (
 CREATE TABLE IF NOT EXISTS app_sessions (
   token TEXT PRIMARY KEY,
   username TEXT NOT NULL REFERENCES app_users(username) ON DELETE CASCADE,
-  role TEXT NOT NULL CHECK (role IN ('Admin', 'Cashier')),
+  role TEXT NOT NULL CHECK (role IN ('Admin', 'Cashier', 'Owner', 'Warehouse')),
+  outlet_id TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   expires_at TIMESTAMPTZ NOT NULL
 );

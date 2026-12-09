@@ -16,6 +16,9 @@ const elements = {
 const state = {
   orders: [],
   date: getCurrentDateValue(),
+  activeOrder: null,
+  printBusy: false,
+  usedPrints: new Set(),
 };
 
 initialize();
@@ -40,8 +43,11 @@ function bindEvents() {
     state.date = getCurrentDateValue();
     render();
   });
-  elements.printNow.addEventListener("click", () => window.print());
+  elements.printNow.addEventListener("click", printBillOnce);
   elements.printClose.addEventListener("click", () => elements.dialog.close());
+  elements.dialog.addEventListener("cancel", (event) => {
+    if (state.printBusy) event.preventDefault();
+  });
 }
 
 async function hydrateState() {
@@ -79,8 +85,8 @@ function render() {
             <span>${(order.items || []).length} items</span>
           </div>
           <div class="order-row">
-            <span></span>
-            <button type="button" class="ghost-button" data-print-order="${escapeHtml(order.invoiceId)}">Print Bill</button>
+            <span>Billed by ${escapeHtml(order.createdBy || "Not recorded")}</span>
+            <button type="button" class="ghost-button" data-print-order="${escapeHtml(order.invoiceId)}">View Bill</button>
           </div>
         </article>
       `
@@ -98,8 +104,49 @@ function openPrintDialog(invoiceId) {
     window.alert("Order not found.");
     return;
   }
+  state.activeOrder = order;
   elements.printContent.innerHTML = renderBillMarkup(order);
+  updatePrintButton();
   elements.dialog.showModal();
+}
+
+function updatePrintButton() {
+  const order = state.activeOrder;
+  const used = state.usedPrints.has(order?.invoiceId);
+  elements.printNow.disabled = state.printBusy || order?.printOnce !== true || used;
+  elements.printNow.textContent = used ? "Bill Print Used" : order?.printOnce ? "Print Bill" : "Print Unavailable";
+  elements.printClose.disabled = state.printBusy;
+}
+
+async function printBillOnce() {
+  const order = state.activeOrder;
+  if (state.printBusy || order?.printOnce !== true || state.usedPrints.has(order.invoiceId)) return;
+  state.printBusy = true;
+  updatePrintButton();
+  try {
+    const claimed = await window.PosDb.claimOrderPrint(order.invoiceId, "bill", order.outletId);
+    state.usedPrints.add(order.invoiceId);
+    if (!claimed) {
+      window.alert("This bill's print has already been used.");
+      return;
+    }
+    await new Promise((resolve, reject) => {
+      window.addEventListener("afterprint", resolve, { once: true });
+      elements.dialog.dataset.printAuthorized = "";
+      try {
+        window.print();
+      } catch (error) {
+        window.removeEventListener("afterprint", resolve);
+        reject(error);
+      }
+    });
+  } catch (error) {
+    window.alert(error.message || "Could not print.");
+  } finally {
+    delete elements.dialog.dataset.printAuthorized;
+    state.printBusy = false;
+    updatePrintButton();
+  }
 }
 
 function renderBillMarkup(order) {
@@ -123,8 +170,12 @@ function renderBillMarkup(order) {
       </div>
       <div class="receipt-meta">
         <div class="receipt-meta-row"><span>Invoice</span><strong>${escapeHtml(order.invoiceId)}</strong></div>
+        <div class="receipt-meta-row receipt-operator"><span>Billed by</span><strong>${escapeHtml(order.createdBy || "Not recorded")}</strong></div>
         <div class="receipt-meta-row"><span>Date</span><strong>${formatDateTime(order.createdAt)}</strong></div>
         <div class="receipt-meta-row"><span>Customer</span><strong>${escapeHtml(order.customerName || "Walk-in customer")}</strong></div>
+        ${order.orderType ? `<div class="receipt-meta-row"><span>Order Type</span><strong>${escapeHtml(order.orderType)}</strong></div>` : ""}
+        ${order.orderType === "Dine In" && order.tagNumber
+          ? `<div class="receipt-meta-row"><span>Tag No.</span><strong>${escapeHtml(order.tagNumber)}</strong></div>` : ""}
         <div class="receipt-meta-row"><span>Payment</span><strong>${escapeHtml(order.paymentMethod || "-")}</strong></div>
       </div>
       <table>

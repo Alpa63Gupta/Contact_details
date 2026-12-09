@@ -11,6 +11,8 @@
       rel="stylesheet"
     />
     <link rel="stylesheet" href="styles.css" />
+    <script src="pos-depth.js"></script>
+    <link rel="stylesheet" href="pos-depth.css" media="screen" />
   </head>
   <body>
     <div class="transfer-layout report-page">
@@ -38,10 +40,10 @@
       </section>
     </div>
 
-    <dialog id="recentOrderPrintDialog" class="receipt-dialog">
+    <dialog id="recentOrderPrintDialog" class="receipt-dialog" data-guarded-print>
       <article id="recentOrderPrintContent" class="receipt"></article>
       <div class="receipt-actions">
-        <button id="recentOrderPrintNow" class="button accent" type="button">Print Receipt</button>
+        <button id="recentOrderPrintNow" class="button accent" type="button">Print Bill</button>
         <button id="recentOrderPrintClose" class="ghost-button" type="button">Close</button>
       </div>
     </dialog>

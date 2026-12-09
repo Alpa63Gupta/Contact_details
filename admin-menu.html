@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Admin Menu | Sweet Shop POS</title>
+    <title>Manage Items | Sweet Shop POS</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -11,13 +11,15 @@
       rel="stylesheet"
     />
     <link rel="stylesheet" href="styles.css" />
+    <script src="pos-depth.js"></script>
+    <link rel="stylesheet" href="pos-depth.css" media="screen" />
   </head>
   <body>
     <div class="transfer-layout">
       <section class="panel transfer-shell">
         <div class="section-header">
           <div>
-            <p class="eyebrow">Admin Menu</p>
+            <p class="eyebrow">Owner Dashboard</p>
             <h1>Manage Items</h1>
           </div>
           <a
@@ -84,6 +86,15 @@
             Minimum Stock Limit
             <input id="menuItemMinStock" type="number" min="0" step="0.01" placeholder="5" required />
           </label>
+          <div class="item-photo-editor">
+            <label>
+              Item Photo
+              <input id="menuItemPhoto" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="menuItemPhotoStatus" />
+            </label>
+            <img id="menuItemPhotoPreview" class="product-photo" alt="Item photo preview" width="56" height="56" hidden />
+            <button id="menuItemPhotoRemove" class="ghost-button" type="button" hidden>Remove Photo</button>
+            <span id="menuItemPhotoStatus" class="field-status" role="status"></span>
+          </div>
           <div class="receipt-actions expense-actions">
             <button id="menuItemSubmit" class="button accent" type="submit">Add Item</button>
             <button id="menuItemCancel" class="ghost-button" type="button" hidden>Cancel Edit</button>
@@ -104,6 +115,7 @@
     </div>
 
     <script src="db.js"></script>
+    <script src="product-photos.js"></script>
     <script src="admin-menu.js"></script>
   </body>
 </html>

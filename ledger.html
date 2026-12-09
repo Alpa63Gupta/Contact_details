@@ -4,40 +4,56 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Ledger | Sweet Shop POS</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Fraunces:wght@500;700&family=Manrope:wght@400;500;600;700&display=swap"
-      rel="stylesheet"
-    />
     <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="ledger-ui.css" />
   </head>
-  <body>
-    <div class="transfer-layout report-page ledger-dashboard-page">
-      <section class="panel transfer-shell report-shell">
-        <div class="section-header report-toolbar ledger-hero-toolbar">
-          <div>
-            <p class="eyebrow">Admin Ledger</p>
-            <h1>Vendor & Employee Ledger</h1>
-            <p class="muted ledger-hero-subtitle">Track payments, attendance, employee salary and party balances in one dashboard.</p>
+  <body class="ledger-workspace">
+    <div class="ledger-frame">
+      <header class="ledger-topbar">
+        <div class="ledger-topbar__inner">
+          <div class="ledger-brand">
+            <svg class="ledger-mark" aria-hidden="true"><use href="ledger-icons.svg#book-open"></use></svg>
+            <span>Ramesh Sweets <small>Ledger</small></span>
+          </div>
+          <div class="ledger-topbar__actions">
+            <button id="printLedger" class="ghost-button ledger-tool" type="button" title="Print ledger" aria-label="Print ledger">
+              <svg aria-hidden="true"><use href="ledger-icons.svg#printer"></use></svg>
+            </button>
+            <button class="ghost-button ledger-tool" type="button" data-ledger-theme aria-label="Dark mode" title="Dark mode" aria-pressed="false">
+              <svg aria-hidden="true"><use href="ledger-icons.svg#moon"></use></svg>
+            </button>
+            <a class="ghost-button ledger-tool" href="index.html" title="Back to dashboard" aria-label="Back to dashboard"
+              onclick="if (window.history.length > 1) { window.history.back(); return false; }">
+              <svg aria-hidden="true"><use href="ledger-icons.svg#arrow-left"></use></svg>
+            </a>
           </div>
         </div>
-
+      </header>
+      <div class="ledger-layout">
         <nav class="ledger-nav" aria-label="Ledger navigation">
-          <button id="ledgerEntriesNav" class="ghost-button active" type="button">Entries</button>
-          <button id="ledgerAttendanceNav" class="ghost-button" type="button">Attendance</button>
-          <button id="ledgerAllVendors" class="ghost-button" type="button">All Vendors</button>
-          <button id="ledgerAllEmployees" class="ghost-button" type="button">All Employees</button>
-          <button id="printLedger" class="button accent" type="button">Print Ledger</button>
-          <a
-            class="ghost-button transfer-link"
-            href="#"
-            onclick="if (window.history.length > 1) { window.history.back(); } else { window.location.href = 'index.html'; } return false;"
-          >Back To Dashboard</a>
+          <p id="ledgerRole" class="eyebrow">Ledger</p>
+          <button id="ledgerEntriesNav" class="ghost-button active" type="button" aria-current="page" aria-controls="ledgerEntriesPage">
+            <svg aria-hidden="true"><use href="ledger-icons.svg#list"></use></svg> Entries
+          </button>
+          <button id="ledgerAttendanceNav" class="ghost-button" type="button" aria-controls="ledgerAttendancePage">
+            <svg aria-hidden="true"><use href="ledger-icons.svg#calendar-days"></use></svg> Attendance
+          </button>
+          <button id="ledgerAllVendors" class="ghost-button" type="button" hidden>
+            <svg aria-hidden="true"><use href="ledger-icons.svg#truck"></use></svg> All Vendors
+          </button>
+          <button id="ledgerAllEmployees" class="ghost-button" type="button" hidden>
+            <svg aria-hidden="true"><use href="ledger-icons.svg#users"></use></svg> All Employees
+          </button>
         </nav>
-
+        <main class="ledger-main">
+        <div class="ledger-print-heading">
+          <strong>Ramesh Sweets</strong>
+          <p id="ledgerPrintPeriod"></p>
+        </div>
         <section id="ledgerEntriesPage" class="ledger-page-panel" data-ledger-page="entries">
+          <header class="ledger-page-heading"><h1>Ledger Entries</h1></header>
           <form id="ledgerEntryForm" class="stack ledger-entry-form">
+            <h2 id="ledgerEntryHeading">New Entry</h2>
             <input id="ledgerEntryId" type="hidden" />
             <div class="grid three admin-form-grid">
               <label>
@@ -47,10 +63,12 @@
                   <option value="Employee">Employee</option>
                 </select>
               </label>
-              <label>
-                Name
-                <input id="ledgerPartyName" type="text" placeholder="Vendor or employee name" required />
-              </label>
+              <div id="ledgerPartyPicker" class="ledger-party-picker">
+                <label for="ledgerPartyName">Name</label>
+                <input id="ledgerPartyName" type="text" placeholder="Enter name" autocomplete="off" required
+                  role="combobox" aria-autocomplete="list" aria-controls="ledgerPartyNameOptions" aria-expanded="false" />
+                <ul id="ledgerPartyNameOptions" class="ledger-name-options" role="listbox" aria-label="Saved names" hidden></ul>
+              </div>
               <label>
                 Entry Type
                 <select id="ledgerEntryType">
@@ -79,6 +97,10 @@
             </div>
           </form>
 
+          <section class="catalog-section report-section ledger-register">
+            <div class="section-header">
+              <h2>Entry Register</h2>
+            </div>
           <form id="ledgerFilters" class="report-filter-bar">
             <label>
               From Date
@@ -94,47 +116,17 @@
 
           <div id="ledgerSummary" class="stats report-stats"></div>
 
-          <section class="catalog-section report-section">
-            <div class="section-header">
-              <h2>Vendor & Employee Entries</h2>
-            </div>
             <div id="ledgerEntries" class="report-table-wrap"></div>
           </section>
         </section>
 
-        <section id="ledgerAttendancePage" class="catalog-section report-section" data-ledger-page="attendance" hidden>
-          <div class="section-header">
-            <h2>Employee Daily Attendance</h2>
-            <button id="createEmployeeProfile" class="button accent" type="button" hidden>Create Employee</button>
-          </div>
-          <form id="employeeProfileForm" class="stack ledger-entry-form" hidden>
-            <input id="employeeProfileId" type="hidden" />
-            <div class="grid three admin-form-grid">
-              <label>
-                Employee Name
-                <input id="employeeProfileName" type="text" placeholder="Employee name" required />
-              </label>
-              <label>
-                Daily Salary
-                <input id="employeeProfileDailySalary" type="number" min="0" step="0.01" placeholder="0.00" required />
-              </label>
-              <label>
-                Salary Month
-                <input id="employeeProfileSalaryMonth" type="month" required />
-              </label>
-            </div>
-            <div class="grid three admin-form-grid">
-              <label>
-                Notes
-                <input id="employeeProfileNotes" type="text" placeholder="Role, phone, address..." />
-              </label>
-            </div>
-            <div class="receipt-actions expense-actions">
-              <button id="employeeProfileSubmit" class="button accent" type="submit">Save Employee</button>
-              <button id="employeeProfileCancel" class="ghost-button" type="button">Cancel</button>
-            </div>
-          </form>
+        <section id="ledgerAttendancePage" class="ledger-page-panel" data-ledger-page="attendance" hidden>
+          <header class="section-header ledger-page-heading">
+            <h1>Daily Attendance</h1>
+            <button id="createEmployeeProfile" class="button accent" type="button" aria-haspopup="dialog" aria-controls="employeeProfileDialog" hidden>Create Employee</button>
+          </header>
           <form id="attendanceForm" class="stack ledger-entry-form">
+            <h2 id="ledgerAttendanceHeading">Mark Attendance</h2>
             <input id="attendanceId" type="hidden" />
             <div class="grid three admin-form-grid">
               <label>
@@ -176,13 +168,65 @@
               <button id="attendanceCancelEdit" class="ghost-button" type="button" hidden>Cancel Edit</button>
             </div>
           </form>
+          <section class="report-section ledger-register">
+          <div class="section-header"><h2>Attendance Register</h2></div>
+          <form id="attendanceFilters" class="profile-date-filter" aria-label="Filter daily attendance">
+            <label>
+              View Attendance Date
+              <input id="attendanceFilterDate" type="date" required />
+            </label>
+            <button class="button" type="submit">Show Attendance</button>
+            <button id="attendanceToday" class="ghost-button" type="button">Today</button>
+          </form>
           <div id="attendanceSummary" class="admin-grid"></div>
           <div id="attendanceEntries" class="report-table-wrap"></div>
+          </section>
         </section>
-      </section>
+        </main>
+      </div>
+
+      <dialog id="employeeProfileDialog" class="receipt-dialog ledger-employee-dialog" aria-labelledby="employeeProfileDialogTitle">
+        <div class="receipt stack">
+          <div class="panel-header">
+            <h2 id="employeeProfileDialogTitle">Create Employee</h2>
+            <button id="employeeProfileClose" class="ghost-button" type="button">Close</button>
+          </div>
+          <form id="employeeProfileForm" class="stack">
+            <input id="employeeProfileId" type="hidden" />
+            <div class="grid three admin-form-grid">
+              <label>
+                Employee Name
+                <input id="employeeProfileName" type="text" placeholder="Employee name" required />
+              </label>
+              <label>
+                Daily Salary
+                <input id="employeeProfileDailySalary" type="number" min="0" step="0.01" placeholder="0.00" required />
+              </label>
+              <label>
+                Salary Month
+                <input id="employeeProfileSalaryMonth" type="month" required />
+              </label>
+            </div>
+            <label>
+              Notes
+              <input id="employeeProfileNotes" type="text" placeholder="Role, phone, address..." />
+            </label>
+            <div class="receipt-actions expense-actions">
+              <button id="employeeProfileSubmit" class="button accent" type="submit">Save Employee</button>
+              <button id="employeeProfileCancel" class="ghost-button" type="button" hidden>Cancel Edit</button>
+            </div>
+          </form>
+          <section class="stack" aria-labelledby="employeeProfileListTitle">
+            <h3 id="employeeProfileListTitle">Saved Employee Profiles</h3>
+            <div id="employeeProfileList" class="history-list"></div>
+          </section>
+        </div>
+      </dialog>
     </div>
 
+    <script src="ledger-ui.js"></script>
     <script src="db.js"></script>
+    <script src="ledger-balance.js"></script>
     <script src="ledger.js"></script>
   </body>
 </html>
